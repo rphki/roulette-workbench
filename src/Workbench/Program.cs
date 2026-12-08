@@ -2,10 +2,10 @@ using System.Text;
 using Workbench;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls("http://localhost:5100");
 builder.Services.Configure<RouletteOptions>(
     builder.Configuration.GetSection(RouletteOptions.SectionName));
 builder.Services.AddHttpClient();
+builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<RunManager>();
 builder.Services.AddSingleton<ServiceManager>();
 builder.Services.AddSingleton<WorkflowManager>();
@@ -16,6 +16,7 @@ builder.Services.AddSingleton<ScanManager>();
 var app = builder.Build();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.MapHealthChecks("/health");
 
 app.MapGet("/api/permissions", () => Results.Ok(new Dictionary<string, PermissionProfile>
 {
