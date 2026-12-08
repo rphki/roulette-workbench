@@ -1,0 +1,11 @@
+## Build
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+.DS_Store
+
+## Local runs
+runtime/

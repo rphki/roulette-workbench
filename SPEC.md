@@ -1,0 +1,69 @@
+# Workbench base spec
+
+## Goal
+
+The workbench is a small local web app with two tabs:
+
+- **Operations.** Start, stop, restart and watch the Roulette services and NPC instances: status, health, log.
+- **Development.** Run work on the Roulette repo with one click: build and tests, implementation of change specs by Claude Code, merge requests, reviews, security scans and a simple pipeline.
+
+The workbench is throwaway software. It is built quickly with Claude Code and grows ticket by ticket. It is not a CI server and not product code.
+
+Two ways of working sit side by side:
+
+- **Roulette is product code.** Spec, change spec, branch, review, approval.
+- **The workbench is a tool.** Built quickly with Claude Code, committed directly, no ceremony.
+
+## Folder layout
+
+```text
+roulette/              the game, a monorepo
+roulette-worktrees/    worktrees of merge requests, created by the workbench
+workbench/             this app, its own Git repository
+```
+
+The workbench has its own repository because it creates branches and worktrees in the Roulette repo and merges them. The path to the Roulette repo is in `appsettings.json` under `Roulette:RepoPath`.
+
+## Technology
+
+- ASP.NET Core minimal API in C#. A `global.json` sets the same .NET SDK as in Roulette.
+- One page, `wwwroot/index.html`, with plain JavaScript and no frontend framework.
+- Live log through server-sent events.
+- Port `http://localhost:5100`. The Roulette ports are in the Roulette base spec.
+- Start: `dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhost:5100`.
+
+## Limits
+
+- The app binds only to `localhost`.
+- A fixed catalog of actions. The browser picks an action and an ID from a list the app provides. The browser cannot send free commands or arguments. This also applies to services and NPC instances: they come only from the service catalog.
+- The app creates branch names itself, with the pattern `mr/<id>`.
+- Each run is stored in `runtime/runs/<time>-<action>/` with log, exit code and result. Git ignores `runtime/`.
+- Claude runs headless (`claude -p`) with a fixed permission profile for each action. The options follow the current Claude Code documentation.
+
+## Service catalog
+
+`services.json` in the workbench repo lists what the “Operations” tab may start. Each entry has an ID, a display name, a project path relative to the Roulette repo, a port, a start order and fixed start arguments. An entry without a port is a worker.
+
+```json
+[
+  { "id": "leaderboard", "name": "Leaderboard.Api", "project": "src/Leaderboard.Api", "port": 5102, "order": 1 },
+  { "id": "game", "name": "Game.Api", "project": "src/Game.Api", "port": 5101, "order": 4 },
+  { "id": "npc-cautious", "name": "NPCs cautious", "project": "src/Npc.Worker", "order": 5,
+    "args": ["--Npc:GameUrl=http://localhost:5101", "--Npc:Name=cautious", "--Npc:Count=2", "--Npc:Strategy=cautious"] }
+]
+```
+
+- The workbench hides entries whose project does not exist in the current Roulette state. This way, one catalog fits every Git state.
+- Services always run from the main Roulette checkout, never from a worktree. The fixed ports allow only one instance per service.
+- Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the fixed arguments of the entry.
+- `dotnet run` starts the actual app as a child process. Stop therefore ends the whole process tree (`Process.Kill(entireProcessTree: true)`). When the workbench exits, it stops all processes it started.
+- Each process writes its log to `runtime/services/<id>.log`.
+- A service with a port has three states: stopped, running (the process exists) and healthy (`GET /health` returns 200). For a worker, the workbench shows whether the process runs, and the time and content of its last bet from the log.
+
+## Change specs and merge requests
+
+- The workbench keeps the change specs it implements in `change-specs/<id>.md`. Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on.
+- When a spec is implemented, it goes into the branch as `changes/<id>.md`. This way, it is part of the merge request and then of the Roulette history.
+- A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. The workbench keeps the status in `runtime/mrs/<id>.json`.
+- “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree and the branch.
+- “Reject” removes the worktree and the branch without a merge.
