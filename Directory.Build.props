@@ -4,5 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AnalysisLevel>10.0-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CA1305;CA1822;CA1848;CA1869</NoWarn>
   </PropertyGroup>
 </Project>

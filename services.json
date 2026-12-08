@@ -1,0 +1,56 @@
+[
+  {
+    "id": "leaderboard",
+    "name": "Leaderboard.Api",
+    "project": "src/Leaderboard.Api",
+    "port": 5102,
+    "order": 1
+  },
+  {
+    "id": "identity",
+    "name": "Identity.Api",
+    "project": "src/Identity.Api",
+    "port": 5103,
+    "order": 2
+  },
+  {
+    "id": "wallet",
+    "name": "Wallet.Api",
+    "project": "src/Wallet.Api",
+    "port": 5104,
+    "order": 3
+  },
+  {
+    "id": "game",
+    "name": "Game.Api",
+    "project": "src/Game.Api",
+    "port": 5101,
+    "order": 4
+  },
+  {
+    "id": "npc-cautious",
+    "name": "NPCs cautious · classic",
+    "project": "src/Npc.Worker",
+    "order": 5,
+    "args": [
+      "--Npc:GameUrl=http://localhost:5101",
+      "--Npc:Name=cautious",
+      "--Npc:Count=2",
+      "--Npc:Strategy=cautious",
+      "--Npc:Table=classic"
+    ]
+  },
+  {
+    "id": "npc-bold",
+    "name": "NPCs bold · vip",
+    "project": "src/Npc.Worker",
+    "order": 6,
+    "args": [
+      "--Npc:GameUrl=http://localhost:5101",
+      "--Npc:Name=bold",
+      "--Npc:Count=2",
+      "--Npc:Strategy=bold",
+      "--Npc:Table=vip"
+    ]
+  }
+]

@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roulette Workbench</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1115;
+      --panel: #121b21;
+      --panel-2: #18242c;
+      --line: #2a3943;
+      --text: #e7eef2;
+      --muted: #91a4af;
+      --green: #63d49b;
+      --red: #ff7b78;
+      --amber: #f2c66d;
+      --blue: #70b7ff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 0, #14252d 0, var(--bg) 42%);
+      color: var(--text);
+      font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px max(24px, calc((100vw - 1400px) / 2));
+      border-bottom: 1px solid var(--line);
+      background: rgb(11 17 21 / 92%);
+      backdrop-filter: blur(12px);
+    }
+    h1 { margin: 0; font: 700 20px/1.2 inherit; letter-spacing: -.5px; }
+    h1 span { color: var(--green); }
+    nav { display: flex; gap: 8px; }
+    main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    button, select {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 12px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--green); }
+    button.primary { background: #185538; border-color: #287c56; }
+    button.danger { color: #ffd3d1; border-color: #713e3e; }
+    button.active { background: var(--green); color: #082016; }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: linear-gradient(145deg, var(--panel), #0f181d);
+      padding: 16px;
+      overflow: hidden;
+    }
+    .card-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+    h2 { margin: 26px 0 12px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    h3 { margin: 0; font-size: 15px; }
+    .meta { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+    .status { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .healthy .dot, .passed .dot, .succeeded .dot, .ready .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .running .dot, .pipeline .dot, .updating .dot, .implementing .dot { background: var(--blue); }
+    .failed .dot, .conflict .dot { background: var(--red); }
+    .pending .dot, .blocked .dot { background: var(--amber); }
+    pre {
+      white-space: pre-wrap;
+      overflow: auto;
+      max-height: 260px;
+      margin: 12px 0 0;
+      padding: 12px;
+      border-radius: 7px;
+      background: #071014;
+      color: #b7c8d1;
+      font: 12px/1.5 inherit;
+    }
+    .service-log { min-height: 95px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+    .permission { border-left: 3px solid var(--blue); }
+    .permission strong { display: block; margin-bottom: 5px; }
+    .pipeline { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+    .pipeline span { padding: 5px 8px; border: 1px solid var(--line); border-radius: 99px; font-size: 11px; }
+    .notice {
+      margin: 12px 0;
+      padding: 10px 12px;
+      border: 1px solid #6d5933;
+      border-radius: 7px;
+      background: #2c2516;
+      color: #ffe2a1;
+    }
+    .hidden { display: none !important; }
+    a { color: var(--blue); }
+    .wide { grid-column: 1 / -1; }
+    #toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 10;
+      max-width: 440px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 11px 14px;
+      background: #1d2b33;
+      box-shadow: 0 12px 40px #0008;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span>●</span> Roulette Workbench</h1>
+    <nav>
+      <button class="active" data-tab="operations">Operations</button>
+      <button data-tab="development">Development</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="operations" class="tab active">
+      <div class="toolbar">
+        <button class="primary" onclick="serviceAction('start-all')">Start all</button>
+        <button onclick="serviceAction('stop-all')">Stop all</button>
+        <button onclick="loadServices()">Refresh</button>
+      </div>
+      <div id="service-grid" class="grid"></div>
+    </section>
+
+    <section id="development" class="tab">
+      <div class="toolbar">
+        <button class="primary" onclick="startAction('build')">Build</button>
+        <button class="primary" onclick="startAction('test')">Tests</button>
+        <label>Workflow <select id="workflow" onchange="setWorkflow(this.value)"></select></label>
+      </div>
+
+      <div id="run-card" class="card hidden">
+        <div class="card-head">
+          <h3 id="run-title">Run</h3>
+          <span id="run-status" class="status"><i class="dot"></i><b>starting</b></span>
+        </div>
+        <pre id="run-log"></pre>
+      </div>
+
+      <h2>Claude permission profiles</h2>
+      <div id="permissions" class="grid"></div>
+
+      <h2>Security scans</h2>
+      <div class="card">
+        <div class="toolbar">
+          <button onclick="startScan('semgrep')">Run Semgrep</button>
+          <button onclick="triage('semgrep')">Triage Semgrep → FIX</button>
+          <button onclick="startScan('zap')">Run ZAP baseline</button>
+          <button onclick="triage('zap')">Triage ZAP → FIX</button>
+        </div>
+        <div class="meta">Semgrep uses PATH when installed. ZAP uses Docker against Game.Api. Both use bundled completed reports when their tool is unavailable.</div>
+      </div>
+
+      <h2>Change specs</h2>
+      <div id="specs" class="grid"></div>
+
+      <h2>Merge requests</h2>
+      <div id="mrs" class="grid"></div>
+    </section>
+  </main>
+  <div id="toast" class="hidden"></div>
+
+  <script>
+    const logs = {};
+    const serviceStreams = {};
+    let activeRun;
+
+    document.querySelectorAll('nav button').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('nav button').forEach(item => item.classList.toggle('active', item === button));
+        document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('active', tab.id === button.dataset.tab));
+      });
+    });
+
+    const escapeHtml = value => String(value ?? '')
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+
+    async function request(url, options = {}) {
+      const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+      const text = await response.text();
+      const data = text ? JSON.parse(text) : null;
+      if (!response.ok) throw new Error(data?.error || data?.message || `${response.status} ${response.statusText}`);
+      return data;
+    }
+
+    function toast(message, error = false) {
+      const element = document.getElementById('toast');
+      element.textContent = message;
+      element.style.borderColor = error ? 'var(--red)' : 'var(--green)';
+      element.classList.remove('hidden');
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => element.classList.add('hidden'), 5000);
+    }
+
+    async function loadServices() {
+      try {
+        const services = await request('/api/services');
+        const grid = document.getElementById('service-grid');
+        grid.innerHTML = services.map(service => `
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h3>${escapeHtml(service.name)}</h3>
+                <div class="meta">${service.port ? `localhost:${service.port}` : 'worker · no port'}</div>
+              </div>
+              <span class="status ${service.state}"><i class="dot"></i><b>${service.state}</b></span>
+            </div>
+            ${service.lastActivity ? `<div class="meta">${escapeHtml(service.lastActivity)}</div>` : ''}
+            <div class="actions">
+              <button onclick="serviceAction('${service.id}', 'start')" ${service.running ? 'disabled' : ''}>Start</button>
+              <button onclick="serviceAction('${service.id}', 'stop')" ${service.running ? '' : 'disabled'}>Stop</button>
+              <button onclick="serviceAction('${service.id}', 'restart')">Restart</button>
+              ${service.url ? `<a href="${service.url}" target="_blank"><button>Open</button></a>` : ''}
+            </div>
+            <pre id="log-${service.id}" class="service-log">${escapeHtml(logs[service.id] || 'No log output yet.')}</pre>
+          </article>`).join('');
+        services.forEach(service => ensureServiceStream(service.id));
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    function ensureServiceStream(id) {
+      if (serviceStreams[id]) return;
+      const source = new EventSource(`/api/services/${id}/events`);
+      serviceStreams[id] = source;
+      source.onmessage = event => {
+        const line = decodeURIComponent(escape(atob(event.data)));
+        logs[id] = `${logs[id] || ''}${line}\n`.split('\n').slice(-150).join('\n');
+        const target = document.getElementById(`log-${id}`);
+        if (target) {
+          target.textContent = logs[id];
+          target.scrollTop = target.scrollHeight;
+        }
+      };
+    }
+
+    async function serviceAction(id, action) {
+      try {
+        const endpoint = action ? `/api/services/${id}/${action}` : `/api/services/${id}`;
+        await request(endpoint, { method: 'POST' });
+        setTimeout(loadServices, action === 'start' || id === 'start-all' ? 800 : 200);
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function startAction(action) {
+      try {
+        const run = await request(`/api/actions/${action}`, { method: 'POST' });
+        watchRun(run);
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function startScan(kind) {
+      try {
+        const run = await request(`/api/scans/${kind}`, { method: 'POST' });
+        watchRun(run);
+      } catch (error) { toast(error.message, true); }
+    }
+
+    function watchRun(run) {
+      activeRun = run.id;
+      document.getElementById('run-card').classList.remove('hidden');
+      document.getElementById('run-title').textContent = `${run.action} · ${run.id}`;
+      document.getElementById('run-log').textContent = '';
+      setRunStatus('running');
+      const source = new EventSource(`/api/runs/${run.id}/events`);
+      source.onmessage = event => {
+        const log = document.getElementById('run-log');
+        log.textContent += `${decodeURIComponent(escape(atob(event.data)))}\n`;
+        log.scrollTop = log.scrollHeight;
+      };
+      source.addEventListener('done', async () => {
+        source.close();
+        const result = await request(`/api/runs/${run.id}`);
+        setRunStatus(result.status);
+        toast(`${result.action}: ${result.status}`, result.status !== 'succeeded');
+      });
+    }
+
+    function setRunStatus(status) {
+      const element = document.getElementById('run-status');
+      element.className = `status ${status}`;
+      element.innerHTML = `<i class="dot"></i><b>${escapeHtml(status)}</b>`;
+    }
+
+    async function loadPermissions() {
+      const profiles = await request('/api/permissions');
+      document.getElementById('permissions').innerHTML = Object.values(profiles).map(profile => `
+        <article class="card permission">
+          <strong>${escapeHtml(profile.label)}</strong>
+          <div class="meta">${profile.mayChangeFiles ? 'May change files' : 'Read-only'} · ${profile.mayRunCommands ? 'Fixed commands allowed' : 'No commands'}</div>
+          <div>${escapeHtml(profile.scope)}</div>
+          <div class="meta">Tools: ${escapeHtml(profile.tools.join(', '))}</div>
+        </article>`).join('');
+    }
+
+    async function loadWorkflow() {
+      const workflow = await request('/api/workflow');
+      document.getElementById('workflow').innerHTML = Object.entries(workflow.variants)
+        .map(([id, value]) => `<option value="${id}" ${id === workflow.activeVariant ? 'selected' : ''}>${escapeHtml(value.label)}</option>`).join('');
+    }
+
+    async function setWorkflow(variant) {
+      try {
+        await request(`/api/workflow/${variant}`, { method: 'PUT' });
+        toast(`Workflow set to ${variant}.`);
+        await loadSpecs();
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function loadSpecs() {
+      const specs = await request('/api/specs');
+      document.getElementById('specs').innerHTML = specs.map(spec => `
+        <article class="card">
+          <h3>${escapeHtml(spec.title)}</h3>
+          <div class="meta">${escapeHtml(spec.fileName)} ${spec.approved ? '· approved' : ''}</div>
+          <div class="actions">
+            ${spec.requiresApproval && !spec.approved ? `<button onclick="approveSpec('${spec.id}')">Approve spec</button>` : ''}
+            <button class="primary" onclick="implement('${spec.id}')" ${spec.requiresApproval && !spec.approved ? 'disabled' : ''}>Implement</button>
+          </div>
+        </article>`).join('');
+    }
+
+    async function approveSpec(id) {
+      try {
+        await request(`/api/specs/${id}/approve`, { method: 'POST' });
+        toast(`${id} approved for implementation.`);
+        await loadSpecs();
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function implement(id) {
+      try {
+        await request(`/api/specs/${id}/implement`, { method: 'POST' });
+        toast(`${id} implementation started.`);
+        await loadMrs();
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function mrAction(id, action) {
+      try {
+        const result = await request(`/api/mrs/${id}/${action}`, { method: 'POST' });
+        toast(result?.message || `${action} started.`);
+        setTimeout(loadMrs, 500);
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function loadMrs() {
+      try {
+        const mrs = await request('/api/mrs');
+        document.getElementById('mrs').innerHTML = mrs.length ? mrs.map(mr => `
+          <article class="card wide">
+            <div class="card-head">
+              <div><h3>${escapeHtml(mr.id)}</h3><div class="meta">${escapeHtml(mr.branch)} · ${new Date(mr.createdAt).toLocaleString()}</div></div>
+              <span class="status ${mr.status}"><i class="dot"></i><b>${escapeHtml(mr.status)}</b></span>
+            </div>
+            ${mr.implementationNote ? `<div class="notice">${escapeHtml(mr.implementationNote)}</div>` : ''}
+            <div class="pipeline">${mr.pipeline.map(step => `<span class="${step.status}" title="${escapeHtml(step.detail || '')}"><i class="dot"></i> ${escapeHtml(step.name)} · ${escapeHtml(step.status)}</span>`).join('')}</div>
+            ${mr.updateNote ? `<div class="meta">${escapeHtml(mr.updateNote)}</div>` : ''}
+            <div class="actions">
+              <button onclick="mrAction('${mr.id}', 'review')">Review</button>
+              <button onclick="mrAction('${mr.id}', 'update')">Update from main</button>
+              <button class="primary" onclick="mrAction('${mr.id}', 'approve')" ${mr.canApprove ? '' : 'disabled'}>Approve</button>
+              <button class="danger" onclick="mrAction('${mr.id}', 'reject')">Reject</button>
+            </div>
+            ${mr.review ? `<details><summary>Review</summary><pre>${escapeHtml(mr.review)}</pre></details>` : ''}
+            <details><summary>Diff against main</summary><pre>${escapeHtml(mr.diff || 'No diff yet.')}</pre></details>
+          </article>`).join('') : '<div class="meta">No merge requests yet. FIX-00 is available for a smoke test.</div>';
+      } catch (error) { toast(error.message, true); }
+    }
+
+    async function triage(kind) {
+      try {
+        const result = await request(`/api/scans/${kind}/triage`, { method: 'POST' });
+        toast(`Created ${result.id} from ${kind} triage.`);
+        await loadSpecs();
+      } catch (error) { toast(error.message, true); }
+    }
+
+    Promise.all([loadServices(), loadPermissions(), loadWorkflow(), loadSpecs(), loadMrs()])
+      .catch(error => toast(error.message, true));
+    setInterval(() => {
+      if (document.getElementById('operations').classList.contains('active')) loadServices();
+      if (document.getElementById('development').classList.contains('active')) loadMrs();
+    }, 3000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "@version": "2.15.0",
+  "site": [
+    {
+      "@name": "http://localhost:5101",
+      "alerts": [
+        {
+          "pluginid": "10038",
+          "alert": "Content Security Policy (CSP) Header Not Set",
+          "riskcode": "2",
+          "confidence": "2",
+          "desc": "Content Security Policy is an added layer of security."
+        },
+        {
+          "pluginid": "10015",
+          "alert": "Incomplete or No Cache-control Header Set",
+          "riskcode": "1",
+          "confidence": "2",
+          "url": "http://localhost:5101/health"
+        }
+      ]
+    }
+  ]
+}

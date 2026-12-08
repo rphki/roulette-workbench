@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "results": [
+    {
+      "check_id": "csharp.lang.security.audit.unvalidated-redirect",
+      "path": "src/Game.Api/Program.cs",
+      "start": {
+        "line": 1,
+        "col": 1
+      },
+      "extra": {
+        "message": "Validate redirects derived from request values.",
+        "severity": "WARNING"
+      }
+    },
+    {
+      "check_id": "generic.secrets.security.detected-test-password",
+      "path": "tests/Roulette.Tests/UnitTest1.cs",
+      "start": {
+        "line": 1,
+        "col": 1
+      },
+      "extra": {
+        "message": "A literal test credential was found.",
+        "severity": "INFO"
+      }
+    }
+  ],
+  "errors": []
+}

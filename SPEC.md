@@ -67,3 +67,33 @@ The workbench has its own repository because it creates branches and worktrees i
 - A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. The workbench keeps the status in `runtime/mrs/<id>.json`.
 - “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree and the branch.
 - “Reject” removes the worktree and the branch without a merge.
+
+## Implemented final behavior (WB-01 through WB-11)
+
+The Workbench implements the base behavior plus all eleven WB changes:
+
+- Operations controls the four APIs and two independent NPC profiles from
+  `services.json`. Missing projects are hidden. Status distinguishes stopped,
+  running, and healthy; logs stream through SSE and are kept in
+  `runtime/services/`.
+- Development runs one concurrent build or test action of each type and streams
+  its stored run log. Semgrep and ZAP scans save JSON reports and fall back to
+  completed reports under `samples/` when the external tool cannot produce one.
+- Scan triage invokes Claude with a visible read-only profile when available.
+  The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec.
+- Implement creates `mr/<id>` and a sibling worktree, copies the spec to
+  `changes/<id>.md`, invokes Claude with the worktree implementation profile,
+  commits, and runs build, test, Semgrep, and read-only review in sequence.
+- Merge requests show their diff and pipeline. They support parallel worktrees,
+  explicit review, update from main with Claude conflict resolution, rejection,
+  and `--no-ff` approval. Approval is disabled unless every pipeline step passed.
+- `workflow.json` supplies `lean` and `strict` variants. Strict pauses for spec
+  approval before implementation; both variants pause for merge approval.
+  Workflow approvals are stored only under ignored `runtime/`.
+
+The Claude CLI is resolved first at `/Users/me/.local/bin/claude`, then from
+`PATH`. Implement has a documented spec-only fallback if Claude fails. Review
+uses a read-only permission mode and a before/after Git status guard.
+
+ZAP runs the stable container against `http://host.docker.internal:5101`.
+Game.Api must already be running for a real baseline scan.

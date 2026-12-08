@@ -34,3 +34,41 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 - Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the entry args.
 - Stop kills the whole process tree. When this app exits, it stops every process it started.
 - A service with a port is healthy when `GET /health` returns 200.
+
+## Components
+
+| Component | Responsibility |
+| --- | --- |
+| `Program.cs` | Localhost-only API, static UI, SSE endpoints and fixed action routing |
+| `ServiceManager` | Catalog filtering, process lifetime, health and service logs |
+| `RunManager` | Serialized build/test runs and durable run results |
+| `MergeRequestManager` | Worktrees, Claude actions, pipeline, diff and merge/reject |
+| `ScanManager` | Semgrep/ZAP execution, report fallback and FIX handover specs |
+| `WorkflowManager` | Loads and selects strict/lean approval policy |
+| `SpecManager` | Lists specs and records strict-workflow approvals |
+
+The browser can submit only IDs already exposed by the app and fixed action
+names. Process arguments are assembled server-side. Runtime state is under the
+ignored `runtime/` tree:
+
+```text
+runtime/
+  runs/<timestamp>-<action>/
+  services/<id>.log
+  scans/<timestamp>-<scanner>/
+  mrs/<id>.json
+  mrs/<id>/
+  spec-approvals/
+```
+
+## Merge-request lifecycle
+
+Implementation creates `mr/<id>` from `main` and a worktree under the configured
+sibling directory. Claude runs with that directory as its working directory.
+The copied spec and implementation are committed before the sequential
+build → test → Semgrep → review pipeline. Review and triage use Claude's plan
+permission mode; review additionally compares Git status before and after.
+
+Update merges `main` into the branch. A failed merge is handed to Claude in the
+same worktree, then the pipeline is reset and rerun. Approval is accepted only
+when all four steps passed and merges with `--no-ff` in the main checkout.

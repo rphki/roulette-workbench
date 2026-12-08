@@ -6,7 +6,10 @@ Behavior and acceptance are in `SPEC.md`. Layout is in `ARCHITECTURE.md`.
 
 ## Prerequisites
 
-.NET 10 SDK, same pin as Roulette. Git. Claude Code for headless runs later. Set `Roulette:RepoPath` in `appsettings.json` to the Roulette repo path.
+.NET 10 SDK, same pin as Roulette, and Git. Claude Code is used when available
+at `/Users/me/.local/bin/claude` or on `PATH`. Semgrep and Docker/ZAP are
+optional because completed sample reports are bundled for local flow testing.
+Set `Roulette:RepoPath` in `appsettings.json` to the Roulette repo path.
 
 ## Run
 
@@ -18,3 +21,11 @@ dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhos
 ```
 
 Open `http://localhost:5100`. Stop with `Ctrl+C`.
+
+The checked-in configuration points to:
+
+- Roulette: `/Users/me/workspace/roulette`
+- worktrees: `/Users/me/workspace/roulette-worktrees`
+
+Start Game.Api from Operations before a real ZAP baseline scan. Use `FIX-00` to
+smoke-test implementation, pipeline, review, and rejection without a CS ticket.
