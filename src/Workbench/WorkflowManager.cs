@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 
 namespace Workbench;
 
@@ -50,14 +51,19 @@ public sealed class WorkflowManager(IWebHostEnvironment environment)
     }
 }
 
-public sealed class SpecManager(IWebHostEnvironment environment, WorkflowManager workflow)
+public sealed class SpecManager(
+    IOptions<RouletteOptions> options,
+    IWebHostEnvironment environment,
+    WorkflowManager workflow)
 {
-    private readonly string rootPath = Path.GetFullPath(Path.Combine(environment.ContentRootPath, "..", ".."));
+    private readonly string specDirectory = Path.Combine(options.Value.RepoPath, "change-specs");
+    private readonly string approvalDirectory = Path.GetFullPath(
+        Path.Combine(environment.ContentRootPath, "..", "..", "runtime", "spec-approvals"));
 
     public IReadOnlyList<SpecView> List()
     {
         var requiresApproval = workflow.Active.ApproveSpecBeforeImplementation;
-        return Directory.EnumerateFiles(Path.Combine(rootPath, "change-specs"), "*.md")
+        return Directory.EnumerateFiles(specDirectory, "*.md")
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .Select(path =>
             {
@@ -71,7 +77,7 @@ public sealed class SpecManager(IWebHostEnvironment environment, WorkflowManager
     public string GetPath(string id)
     {
         ValidateId(id);
-        var path = Path.Combine(rootPath, "change-specs", $"{id}.md");
+        var path = Path.Combine(specDirectory, $"{id}.md");
         if (!File.Exists(path))
         {
             throw new FileNotFoundException("Change spec does not exist.", path);
@@ -83,16 +89,15 @@ public sealed class SpecManager(IWebHostEnvironment environment, WorkflowManager
     public bool IsApproved(string id)
     {
         ValidateId(id);
-        return File.Exists(Path.Combine(rootPath, "runtime", "spec-approvals", $"{id}.approved"));
+        return File.Exists(Path.Combine(approvalDirectory, $"{id}.approved"));
     }
 
     public void Approve(string id)
     {
         _ = GetPath(id);
-        var directory = Path.Combine(rootPath, "runtime", "spec-approvals");
-        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(approvalDirectory);
         File.WriteAllText(
-            Path.Combine(directory, $"{id}.approved"),
+            Path.Combine(approvalDirectory, $"{id}.approved"),
             DateTimeOffset.UtcNow.ToString("O"));
     }
 

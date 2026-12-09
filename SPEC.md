@@ -64,7 +64,7 @@ The workbench has its own repository because it creates branches and worktrees i
 
 ## Change specs and merge requests
 
-- The workbench keeps the change specs it implements in `change-specs/<id>.md`. Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on.
+- Development lists the Markdown files in the Roulette repo’s `change-specs/` (`Roulette:RepoPath`). Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on and are written into that same Roulette folder (FIX-04). Tickets for the workbench itself stay in this repo’s `change-specs/` and are not listed there. Spec approvals stay under this repo’s `runtime/spec-approvals/`.
 - When a spec is implemented, it goes into the branch as `changes/<id>.md`. This way, it is part of the merge request and then of the Roulette history.
 - A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. The workbench keeps the status in `runtime/mrs/<id>.json`.
 - “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree and the branch.
@@ -82,7 +82,9 @@ The Workbench implements the base behavior plus all eleven WB changes:
   its stored run log. Semgrep and ZAP scans save JSON reports and fall back to
   completed reports under `samples/` when the external tool cannot produce one.
 - Scan triage invokes Claude with a visible read-only profile when available.
-  The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec.
+  The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec into
+  the Roulette repo’s `change-specs/`. Development lists that folder, not the
+  workbench’s own `WB-*` and `FIX-*` tickets (FIX-04).
 - Implement creates `mr/<id>` and a sibling worktree, copies the spec to
   `changes/<id>.md`, invokes Claude with the worktree implementation profile,
   commits, and runs build, test, Semgrep, and read-only review in sequence.

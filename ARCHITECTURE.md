@@ -19,7 +19,7 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 | `src/Workbench` | ASP.NET Core minimal API and static page |
 | `wwwroot/index.html` | One page, plain JavaScript, no frontend framework |
 | `services.json` | Catalog of processes the Operations tab may start |
-| `change-specs/` | Specs this app implements |
+| `change-specs/` | Specs for this app (`WB-*`, `FIX-*`). Development does not list them. |
 | `runtime/` | Local runs, service logs and merge-request state. Git ignores it. |
 
 ## Port
@@ -45,9 +45,9 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 | `ServiceManager` | Catalog filtering, process lifetime, health and service logs |
 | `RunManager` | Serialized build/test runs and durable run results |
 | `MergeRequestManager` | Worktrees, Claude actions, pipeline, diff and merge/reject |
-| `ScanManager` | Semgrep/ZAP execution, report fallback and FIX handover specs |
+| `ScanManager` | Semgrep/ZAP execution, report fallback, and FIX handover specs written into the Roulette `change-specs/` folder |
 | `WorkflowManager` | Loads and selects strict/lean approval policy |
-| `SpecManager` | Lists specs and records strict-workflow approvals |
+| `SpecManager` | Lists Roulette `change-specs/` and records strict-workflow approvals under `runtime/spec-approvals/` |
 
 The browser can submit only IDs already exposed by the app and fixed action
 names. Process arguments are assembled server-side. Runtime state is under the

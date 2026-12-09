@@ -61,7 +61,7 @@ public sealed class ScanManager(
             report = Path.Combine(rootPath, "samples", $"{kind}-report.json");
         }
 
-        var changeSpecs = Path.Combine(rootPath, "change-specs");
+        var changeSpecs = Path.Combine(options.Value.RepoPath, "change-specs");
         var number = Directory.EnumerateFiles(changeSpecs, "FIX-*.md")
             .Select(path => Path.GetFileNameWithoutExtension(path))
             .Select(name => int.TryParse(name.AsSpan(4), out var value) ? value : 0)
