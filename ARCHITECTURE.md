@@ -32,7 +32,9 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 
 - Entries in `services.json` name a project path relative to the Roulette repo, an optional port, start order and fixed args.
 - Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the entry args.
-- Stop kills the whole process tree. When this app exits, it stops every process it started.
+- Stop kills the whole process tree for that service, including via PID file and port listeners when needed.
+- Services keep running when the Workbench exits; the next Workbench run re-attaches via `runtime/services/<id>.pid`.
+- Service log SSE starts at a short tail and then follows new bytes only.
 - A service with a port is healthy when `GET /health` returns 200.
 
 ## Components

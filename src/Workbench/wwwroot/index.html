@@ -215,29 +215,76 @@
       toast.timer = setTimeout(() => element.classList.add('hidden'), 5000);
     }
 
+    function renderServiceCard(service) {
+      const activity = service.lastActivity
+        ? `<div class="meta activity">${escapeHtml(service.lastActivity)}</div>`
+        : `<div class="meta activity hidden"></div>`;
+      return `
+        <article class="card" data-service-id="${escapeHtml(service.id)}">
+          <div class="card-head">
+            <div>
+              <h3>${escapeHtml(service.name)}</h3>
+              <div class="meta">${service.port ? `localhost:${service.port}` : 'worker · no port'}</div>
+            </div>
+            <span class="status ${service.state}"><i class="dot"></i><b>${service.state}</b></span>
+          </div>
+          ${activity}
+          <div class="actions">
+            <button data-action="start" onclick="serviceAction('${service.id}', 'start')" ${service.running ? 'disabled' : ''}>Start</button>
+            <button data-action="stop" onclick="serviceAction('${service.id}', 'stop')" ${service.running ? '' : 'disabled'}>Stop</button>
+            <button data-action="restart" onclick="serviceAction('${service.id}', 'restart')">Restart</button>
+            ${service.url ? `<a class="open-link" href="${service.url}" target="_blank"><button>Open</button></a>` : ''}
+          </div>
+          <pre id="log-${service.id}" class="service-log">${escapeHtml(logs[service.id] || 'No log output yet.')}</pre>
+        </article>`;
+    }
+
+    function updateServiceCard(card, service) {
+      const status = card.querySelector('.status');
+      status.className = `status ${service.state}`;
+      status.innerHTML = `<i class="dot"></i><b>${escapeHtml(service.state)}</b>`;
+      const activity = card.querySelector('.activity');
+      if (service.lastActivity) {
+        activity.textContent = service.lastActivity;
+        activity.classList.remove('hidden');
+      } else {
+        activity.textContent = '';
+        activity.classList.add('hidden');
+      }
+      card.querySelector('[data-action="start"]').disabled = !!service.running;
+      card.querySelector('[data-action="stop"]').disabled = !service.running;
+      const open = card.querySelector('.open-link');
+      if (service.url && !open) {
+        card.querySelector('.actions').insertAdjacentHTML(
+          'beforeend',
+          `<a class="open-link" href="${service.url}" target="_blank"><button>Open</button></a>`);
+      } else if (!service.url && open) {
+        open.remove();
+      } else if (service.url && open) {
+        open.href = service.url;
+      }
+    }
+
     async function loadServices() {
       try {
         const services = await request('/api/services');
         const grid = document.getElementById('service-grid');
-        grid.innerHTML = services.map(service => `
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h3>${escapeHtml(service.name)}</h3>
-                <div class="meta">${service.port ? `localhost:${service.port}` : 'worker · no port'}</div>
-              </div>
-              <span class="status ${service.state}"><i class="dot"></i><b>${service.state}</b></span>
-            </div>
-            ${service.lastActivity ? `<div class="meta">${escapeHtml(service.lastActivity)}</div>` : ''}
-            <div class="actions">
-              <button onclick="serviceAction('${service.id}', 'start')" ${service.running ? 'disabled' : ''}>Start</button>
-              <button onclick="serviceAction('${service.id}', 'stop')" ${service.running ? '' : 'disabled'}>Stop</button>
-              <button onclick="serviceAction('${service.id}', 'restart')">Restart</button>
-              ${service.url ? `<a href="${service.url}" target="_blank"><button>Open</button></a>` : ''}
-            </div>
-            <pre id="log-${service.id}" class="service-log">${escapeHtml(logs[service.id] || 'No log output yet.')}</pre>
-          </article>`).join('');
-        services.forEach(service => ensureServiceStream(service.id));
+        const existing = new Map([...grid.querySelectorAll('[data-service-id]')]
+          .map(card => [card.dataset.serviceId, card]));
+        const seen = new Set();
+        for (const service of services) {
+          seen.add(service.id);
+          const card = existing.get(service.id);
+          if (card) {
+            updateServiceCard(card, service);
+          } else {
+            grid.insertAdjacentHTML('beforeend', renderServiceCard(service));
+          }
+          ensureServiceStream(service.id);
+        }
+        for (const [id, card] of existing) {
+          if (!seen.has(id)) card.remove();
+        }
       } catch (error) {
         toast(error.message, true);
       }
@@ -247,6 +294,11 @@
       if (serviceStreams[id]) return;
       const source = new EventSource(`/api/services/${id}/events`);
       serviceStreams[id] = source;
+      source.addEventListener('reset', () => {
+        logs[id] = '';
+        const target = document.getElementById(`log-${id}`);
+        if (target) target.textContent = 'No log output yet.';
+      });
       source.onmessage = event => {
         const line = decodeURIComponent(escape(atob(event.data)));
         logs[id] = `${logs[id] || ''}${line}\n`.split('\n').slice(-150).join('\n');

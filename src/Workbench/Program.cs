@@ -46,15 +46,40 @@ app.MapGet("/api/permissions", () => Results.Ok(new Dictionary<string, Permissio
 app.MapGet("/api/services", async (ServiceManager manager, CancellationToken cancellationToken) =>
     Results.Ok(await manager.GetStatusAsync(cancellationToken)));
 app.MapPost("/api/services/{id}/start", async (string id, ServiceManager manager) =>
-    await manager.StartAsync(id) ? Results.Accepted() : Results.NotFound());
+{
+    try
+    {
+        return await manager.StartAsync(id) ? Results.Accepted() : Results.NotFound();
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
+});
 app.MapPost("/api/services/{id}/stop", async (string id, ServiceManager manager) =>
     await manager.StopAsync(id) ? Results.Ok() : Results.NotFound());
 app.MapPost("/api/services/{id}/restart", async (string id, ServiceManager manager) =>
-    await manager.RestartAsync(id) ? Results.Accepted() : Results.NotFound());
+{
+    try
+    {
+        return await manager.RestartAsync(id) ? Results.Accepted() : Results.NotFound();
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
+});
 app.MapPost("/api/services/start-all", async (ServiceManager manager) =>
 {
-    await manager.StartAllAsync();
-    return Results.Accepted();
+    try
+    {
+        await manager.StartAllAsync();
+        return Results.Accepted();
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 });
 app.MapPost("/api/services/stop-all", async (ServiceManager manager) =>
 {
@@ -77,7 +102,7 @@ app.MapGet("/api/services/{id}/events", async (
         return;
     }
 
-    await StreamFileAsync(context, path, () => false);
+    await StreamFileAsync(context, path, () => false, initialTailLines: 150);
 });
 
 app.MapPost("/api/actions/{action}", (
@@ -205,10 +230,6 @@ app.MapPost("/api/scans/{kind}/triage", async (
     }
 });
 
-var serviceManager = app.Services.GetRequiredService<ServiceManager>();
-app.Lifetime.ApplicationStopping.Register(() =>
-    serviceManager.StopAllAsync().GetAwaiter().GetResult());
-
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -229,12 +250,14 @@ static IResult ToCompletionResult((bool Succeeded, string Message) result)
 static async Task StreamFileAsync(
     HttpContext context,
     string path,
-    Func<bool> completed)
+    Func<bool> completed,
+    int? initialTailLines = null)
 {
     context.Response.Headers.ContentType = "text/event-stream";
     context.Response.Headers.CacheControl = "no-cache";
     context.Response.Headers.Connection = "keep-alive";
     long position = 0;
+    var initialized = false;
     while (!context.RequestAborted.IsCancellationRequested)
     {
         if (File.Exists(path))
@@ -244,16 +267,58 @@ static async Task StreamFileAsync(
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.ReadWrite);
-            stream.Position = Math.Min(position, stream.Length);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            while (await reader.ReadLineAsync(context.RequestAborted) is { } line)
+            if (!initialized)
             {
-                var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(line));
-                await context.Response.WriteAsync($"data: {payload}\n\n", context.RequestAborted);
+                position = initialTailLines is { } lines
+                    ? FindLineTailOffset(stream, lines)
+                    : 0;
+                initialized = true;
+                await context.Response.WriteAsync("event: reset\ndata: reset\n\n", context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+            }
+            else if (stream.Length < position)
+            {
+                position = initialTailLines is { } lines
+                    ? FindLineTailOffset(stream, lines)
+                    : 0;
+                await context.Response.WriteAsync("event: reset\ndata: reset\n\n", context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
             }
 
-            position = stream.Position;
-            await context.Response.Body.FlushAsync(context.RequestAborted);
+            if (stream.Length > position)
+            {
+                stream.Position = position;
+                var unread = stream.Length - position;
+                var chunkBytes = new byte[unread];
+                var read = await stream.ReadAsync(chunkBytes.AsMemory(0, chunkBytes.Length), context.RequestAborted);
+                if (read > 0)
+                {
+                    long consumed = 0;
+                    var start = 0;
+                    for (var index = 0; index < read; index++)
+                    {
+                        if (chunkBytes[index] != (byte)'\n')
+                        {
+                            continue;
+                        }
+
+                        var length = index - start;
+                        if (length > 0 && chunkBytes[index - 1] == (byte)'\r')
+                        {
+                            length--;
+                        }
+
+                        var line = Encoding.UTF8.GetString(chunkBytes, start, length);
+                        var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(line));
+                        await context.Response.WriteAsync($"data: {payload}\n\n", context.RequestAborted);
+                        start = index + 1;
+                        consumed = start;
+                    }
+
+                    position += consumed;
+                    await context.Response.Body.FlushAsync(context.RequestAborted);
+                }
+            }
         }
 
         if (completed() && (!File.Exists(path) || position >= new FileInfo(path).Length))
@@ -265,4 +330,39 @@ static async Task StreamFileAsync(
 
         await Task.Delay(250, context.RequestAborted);
     }
+}
+
+static long FindLineTailOffset(FileStream stream, int lineCount)
+{
+    if (lineCount <= 0 || stream.Length == 0)
+    {
+        return 0;
+    }
+
+    const int chunkSize = 8192;
+    var buffer = new byte[chunkSize];
+    var remaining = lineCount;
+    var pos = stream.Length;
+    while (pos > 0 && remaining > 0)
+    {
+        var readSize = (int)Math.Min(chunkSize, pos);
+        pos -= readSize;
+        stream.Position = pos;
+        var read = stream.Read(buffer, 0, readSize);
+        for (var index = read - 1; index >= 0; index--)
+        {
+            if (buffer[index] != (byte)'\n')
+            {
+                continue;
+            }
+
+            remaining--;
+            if (remaining == 0)
+            {
+                return pos + index + 1;
+            }
+        }
+    }
+
+    return 0;
 }

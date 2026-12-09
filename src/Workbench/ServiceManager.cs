@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -39,6 +40,7 @@ public sealed class ServiceManager : IAsyncDisposable
             })
             .OrderBy(item => item.Order)
             .ToArray();
+        ReattachRunningProcesses();
     }
 
     public IReadOnlyList<ServiceDefinition> Catalog => catalog;
@@ -48,9 +50,15 @@ public sealed class ServiceManager : IAsyncDisposable
         var views = new List<ServiceView>();
         foreach (var item in catalog)
         {
-            var running = processes.TryGetValue(item.Id, out var managed) && !managed.Process.HasExited;
-            var healthy = running && item.Port is null;
-            if (running && item.Port is not null)
+            RefreshProcessEntry(item.Id);
+            var running = IsServiceRunning(item.Id);
+            var portBusy = item.Port is not null && IsPortInUse(item.Port.Value);
+            var healthy = false;
+            if (running && item.Port is null)
+            {
+                healthy = true;
+            }
+            else if ((running || portBusy) && item.Port is not null)
             {
                 try
                 {
@@ -69,13 +77,14 @@ public sealed class ServiceManager : IAsyncDisposable
                 }
             }
 
+            var active = running || healthy || portBusy;
             views.Add(new ServiceView(
                 item.Id,
                 item.Name,
                 item.Port,
                 item.Order,
-                healthy ? "healthy" : running ? "running" : "stopped",
-                running,
+                healthy ? "healthy" : active ? "running" : "stopped",
+                active,
                 healthy,
                 item.Port is null ? null : $"http://localhost:{item.Port}",
                 ReadLastActivity(item.Id)));
@@ -103,6 +112,14 @@ public sealed class ServiceManager : IAsyncDisposable
             processes.TryRemove(item.Id, out _);
         }
 
+        if (item.Port is not null && IsPortInUse(item.Port.Value))
+        {
+            var message =
+                $"Could not start {item.Name}: localhost:{item.Port.Value} is already in use by another process.";
+            WriteSystemLog(item.Id, message);
+            throw new InvalidOperationException(message);
+        }
+
         var arguments = new List<string>
         {
             "run",
@@ -120,7 +137,7 @@ public sealed class ServiceManager : IAsyncDisposable
         arguments.AddRange(item.Args ?? []);
         var logPath = GetLogPath(item.Id);
         var stream = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-        var startInfo = new ProcessStartInfo("dotnet")
+        var startInfo = new ProcessStartInfo("/bin/sh")
         {
             WorkingDirectory = options.RepoPath,
             RedirectStandardOutput = true,
@@ -128,6 +145,9 @@ public sealed class ServiceManager : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("trap '' INT HUP TERM; exec dotnet \"$@\"");
+        startInfo.ArgumentList.Add("workbench-dotnet");
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -139,7 +159,7 @@ public sealed class ServiceManager : IAsyncDisposable
         process.ErrorDataReceived += (_, eventArgs) => managed.Write(eventArgs.Data);
         process.Exited += (_, _) =>
         {
-            managed.Write($"[workbench] Process exited with code {process.ExitCode}.");
+            managed.Write($"[workbench] Process exited{FormatExitCode(process)}.");
             managed.Flush();
         };
 
@@ -149,6 +169,7 @@ public sealed class ServiceManager : IAsyncDisposable
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             processes[item.Id] = managed;
+            WritePid(item.Id, process.Id);
             managed.Write($"[workbench] Started PID {process.Id}.");
             return Task.FromResult(true);
         }
@@ -163,20 +184,34 @@ public sealed class ServiceManager : IAsyncDisposable
 
     public async Task<bool> StopAsync(string id)
     {
-        if (!processes.TryRemove(id, out var managed))
+        var item = catalog.FirstOrDefault(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        if (item is null)
         {
-            return catalog.Any(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            return false;
         }
 
+        processes.TryRemove(id, out var managed);
+        var pid = managed?.Process.Id ?? ReadPid(id);
         try
         {
-            if (!managed.Process.HasExited)
+            if (managed is not null && !managed.Process.HasExited)
             {
                 managed.Process.Kill(entireProcessTree: true);
                 await managed.Process.WaitForExitAsync();
             }
 
-            managed.Write("[workbench] Stopped.");
+            if (pid is not null)
+            {
+                await KillPidTreeAsync(pid.Value);
+            }
+
+            if (item.Port is not null && IsPortInUse(item.Port.Value))
+            {
+                await KillListenersOnPortAsync(item.Port.Value);
+            }
+
+            WriteSystemLog(id, "Stopped.");
+            TryDeletePid(id);
             return true;
         }
         catch (Exception exception)
@@ -186,7 +221,7 @@ public sealed class ServiceManager : IAsyncDisposable
         }
         finally
         {
-            managed.Dispose();
+            managed?.Dispose();
         }
     }
 
@@ -228,8 +263,212 @@ public sealed class ServiceManager : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await StopAllAsync();
+        foreach (var managed in processes.Values)
+        {
+            managed.Dispose();
+        }
+
+        processes.Clear();
         GC.SuppressFinalize(this);
+    }
+
+    private void ReattachRunningProcesses()
+    {
+        foreach (var item in catalog)
+        {
+            var pid = ReadPid(item.Id);
+            if (pid is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var process = Process.GetProcessById(pid.Value);
+                if (process.HasExited)
+                {
+                    TryDeletePid(item.Id);
+                    continue;
+                }
+
+                var stream = new FileStream(GetLogPath(item.Id), FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                var managed = new ManagedProcess(process, stream);
+                process.EnableRaisingEvents = true;
+                process.Exited += (_, _) =>
+                {
+                    managed.Write($"[workbench] Process exited{FormatExitCode(process)}.");
+                    managed.Flush();
+                };
+                processes[item.Id] = managed;
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                TryDeletePid(item.Id);
+            }
+        }
+    }
+
+    private void RefreshProcessEntry(string id)
+    {
+        if (!processes.TryGetValue(id, out var managed))
+        {
+            return;
+        }
+
+        if (!managed.Process.HasExited)
+        {
+            return;
+        }
+
+        if (processes.TryRemove(id, out var removed))
+        {
+            removed.Dispose();
+        }
+
+        if (ReadPid(id) is { } pid)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                if (process.HasExited)
+                {
+                    TryDeletePid(id);
+                }
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                TryDeletePid(id);
+            }
+        }
+    }
+
+    private bool IsServiceRunning(string id)
+    {
+        if (processes.TryGetValue(id, out var managed) && !managed.Process.HasExited)
+        {
+            return true;
+        }
+
+        var pid = ReadPid(id);
+        if (pid is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var process = Process.GetProcessById(pid.Value);
+            return !process.HasExited;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            TryDeletePid(id);
+            return false;
+        }
+    }
+
+    private static async Task KillPidTreeAsync(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (process.HasExited)
+            {
+                return;
+            }
+
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            // Process is already gone.
+        }
+    }
+
+    private static async Task KillListenersOnPortAsync(int port)
+    {
+        var startInfo = new ProcessStartInfo("lsof")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add("-nP");
+        startInfo.ArgumentList.Add($"-iTCP:{port}");
+        startInfo.ArgumentList.Add("-sTCP:LISTEN");
+        startInfo.ArgumentList.Add("-t");
+        using var lookup = new Process { StartInfo = startInfo };
+        lookup.Start();
+        var output = await lookup.StandardOutput.ReadToEndAsync();
+        await lookup.WaitForExitAsync();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (int.TryParse(line, out var listenerPid))
+            {
+                await KillPidTreeAsync(listenerPid);
+            }
+        }
+    }
+
+    private static string FormatExitCode(Process process)
+    {
+        try
+        {
+            return $" with code {process.ExitCode}";
+        }
+        catch (InvalidOperationException)
+        {
+            // Reattached processes were not started by this Process instance.
+            return string.Empty;
+        }
+    }
+
+    private void WriteSystemLog(string id, string message)
+    {
+        var path = GetLogPath(id);
+        using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        using var writer = new StreamWriter(stream) { AutoFlush = true };
+        writer.WriteLine($"[workbench] {message}");
+    }
+
+    private string GetPidPath(string id)
+    {
+        return Path.Combine(runtimePath, $"{id}.pid");
+    }
+
+    private void WritePid(string id, int pid)
+    {
+        File.WriteAllText(GetPidPath(id), pid.ToString());
+    }
+
+    private int? ReadPid(string id)
+    {
+        var path = GetPidPath(id);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var raw = File.ReadAllText(path).Trim();
+        return int.TryParse(raw, out var pid) ? pid : null;
+    }
+
+    private void TryDeletePid(string id)
+    {
+        var path = GetPidPath(id);
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static bool IsPortInUse(int port)
+    {
+        return IPGlobalProperties.GetIPGlobalProperties()
+            .GetActiveTcpListeners()
+            .Any(endpoint => endpoint.Port == port);
     }
 
     private async Task WaitForHealthAsync(int port)
@@ -264,14 +503,60 @@ public sealed class ServiceManager : IAsyncDisposable
 
         try
         {
-            return File.ReadLines(path)
-                .Reverse()
-                .FirstOrDefault(line => line.Contains("NPC bet", StringComparison.OrdinalIgnoreCase));
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var offset = FindLineTailOffset(stream, 200);
+            stream.Position = offset;
+            using var reader = new StreamReader(stream);
+            string? match = null;
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Contains("NPC bet", StringComparison.OrdinalIgnoreCase))
+                {
+                    match = line;
+                }
+            }
+
+            return match;
         }
         catch (IOException)
         {
             return null;
         }
+    }
+
+    private static long FindLineTailOffset(FileStream stream, int lineCount)
+    {
+        if (lineCount <= 0 || stream.Length == 0)
+        {
+            return 0;
+        }
+
+        const int chunkSize = 8192;
+        var buffer = new byte[chunkSize];
+        var remaining = lineCount;
+        var pos = stream.Length;
+        while (pos > 0 && remaining > 0)
+        {
+            var readSize = (int)Math.Min(chunkSize, pos);
+            pos -= readSize;
+            stream.Position = pos;
+            var read = stream.Read(buffer, 0, readSize);
+            for (var index = read - 1; index >= 0; index--)
+            {
+                if (buffer[index] != (byte)'\n')
+                {
+                    continue;
+                }
+
+                remaining--;
+                if (remaining == 0)
+                {
+                    return pos + index + 1;
+                }
+            }
+        }
+
+        return 0;
     }
 
     private sealed class ManagedProcess(Process process, FileStream stream) : IDisposable

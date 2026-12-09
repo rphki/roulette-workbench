@@ -56,8 +56,10 @@ The workbench has its own repository because it creates branches and worktrees i
 - The workbench hides entries whose project does not exist in the current Roulette state. This way, one catalog fits every Git state.
 - Services always run from the main Roulette checkout, never from a worktree. The fixed ports allow only one instance per service.
 - Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the fixed arguments of the entry.
-- `dotnet run` starts the actual app as a child process. Stop therefore ends the whole process tree (`Process.Kill(entireProcessTree: true)`). When the workbench exits, it stops all processes it started.
+- Stop ends the whole process tree (`Process.Kill(entireProcessTree: true)`) for the selected service. Services are not auto-stopped when the Workbench process exits.
+- The Workbench persists service PIDs under `runtime/services/<id>.pid` and re-attaches to still-running processes on restart.
 - Each process writes its log to `runtime/services/<id>.log`.
+- Operations shows a short log tail and streams only new lines (WB-05). It does not replay whole historical files.
 - A service with a port has three states: stopped, running (the process exists) and healthy (`GET /health` returns 200). For a worker, the workbench shows whether the process runs, and the time and content of its last bet from the log.
 
 ## Change specs and merge requests
