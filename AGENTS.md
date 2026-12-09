@@ -23,6 +23,11 @@ Start from this repo root:
 dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhost:5100
 ```
 
+## Change specs
+
+- Tickets for this app are `change-specs/WB-<nn>.md` and `change-specs/FIX-<nn>.md`.
+- Roulette tickets (`CS-*`) belong in the Roulette repo under `change-specs/`, not here.
+
 ## Boundaries
 
 - Bind only to `localhost`.
