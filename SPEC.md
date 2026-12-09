@@ -86,7 +86,9 @@ The Workbench implements the base behavior plus all eleven WB changes:
   The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec into
   the Roulette repo’s `change-specs/`. Development lists that folder, not the
   workbench’s own `WB-*` and `FIX-*` tickets (FIX-04). Done tickets stay in
-  the folder and drop off the Development list (WB-13).
+  the folder and drop off the Development list (WB-13). A triage click starts
+  one run of that kind and streams its log in the same card as build and scans.
+  The new ticket appears when the run finishes (FIX-06).
 - Implement creates `mr/<id>` and a sibling worktree, copies the spec to
   `changes/<id>.md`, invokes Claude with the worktree implementation profile,
   commits, and runs build, test, Semgrep, and read-only review in sequence.

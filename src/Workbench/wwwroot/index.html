@@ -249,6 +249,7 @@
     const logs = {};
     const pending = {};
     let activeRun;
+    let runSource;
     let mergeRequests = [];
     let specMarkup = '';
     let mergeRequestMarkup = '';
@@ -494,13 +495,15 @@
       } catch (error) { toast(error.message, true); }
     }
 
-    function watchRun(run) {
+    function watchRun(run, onDone) {
+      if (runSource) runSource.close();
       activeRun = run.id;
       document.getElementById('run-card').classList.remove('hidden');
       document.getElementById('run-title').textContent = `${run.action} · ${run.id}`;
       document.getElementById('run-log').textContent = '';
       setRunStatus('running');
       const source = new EventSource(`/api/runs/${run.id}/events`);
+      runSource = source;
       source.onmessage = event => {
         const log = document.getElementById('run-log');
         log.textContent += `${decodeURIComponent(escape(atob(event.data)))}\n`;
@@ -508,9 +511,12 @@
       };
       source.addEventListener('done', async () => {
         source.close();
+        if (runSource === source) runSource = null;
         const result = await request(`/api/runs/${run.id}`);
+        if (activeRun !== run.id) return;
         setRunStatus(result.status);
-        toast(`${result.action}: ${result.status}`, result.status !== 'succeeded');
+        toast(result.note || `${result.action}: ${result.status}`, result.status !== 'succeeded');
+        if (onDone) await onDone();
       });
     }
 
@@ -671,9 +677,19 @@
 
     async function triage(kind) {
       try {
-        const result = await request(`/api/scans/${kind}/triage`, { method: 'POST' });
-        toast(`Created ${result.id} from ${kind} triage.`);
-        await loadSpecs();
+        const response = await fetch(`/api/scans/${kind}/triage`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const run = await response.json();
+        if (response.status === 409 && run?.id) {
+          watchRun(run, () => loadSpecs());
+          toast('This triage is already running.');
+          return;
+        }
+        if (!response.ok) throw new Error(run?.error || `${response.status} ${response.statusText}`);
+        watchRun(run, () => loadSpecs());
       } catch (error) { toast(error.message, true); }
     }
 

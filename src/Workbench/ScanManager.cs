@@ -42,13 +42,60 @@ public sealed class ScanManager(
         return (true, run);
     }
 
-    public async Task<(string Id, string Path)> TriageAsync(string kind)
+    public (bool Started, RunState Run) StartTriage(string kind)
     {
         if (kind is not "semgrep" and not "zap")
         {
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
+        var action = $"triage-{kind}";
+        var existing = runs.Values.FirstOrDefault(run => run.Action == action && run.Status == "running");
+        if (existing is not null)
+        {
+            return (false, existing);
+        }
+
+        Directory.CreateDirectory(runtimePath);
+        var id = $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmssfff}-{action}";
+        var run = new RunState
+        {
+            Id = id,
+            Action = action,
+            LogPath = Path.Combine(runtimePath, id, "run.log"),
+            StartedAt = DateTimeOffset.UtcNow
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(run.LogPath)!);
+        File.WriteAllText(run.LogPath, $"Triage {kind} started.\n");
+        runs[id] = run;
+        _ = Task.Run(() => RunTriageAsync(run, kind));
+        return (true, run);
+    }
+
+    private async Task RunTriageAsync(RunState run, string kind)
+    {
+        try
+        {
+            var specId = await WriteHandoverAsync(kind, run.LogPath);
+            run.ExitCode = 0;
+            run.Status = "succeeded";
+            run.Note = $"Created {specId} from {kind} triage.";
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{Kind} triage failed", kind);
+            run.Status = "failed";
+            run.Note = exception.Message;
+            await File.AppendAllTextAsync(run.LogPath, $"{exception.Message}\n");
+        }
+        finally
+        {
+            run.FinishedAt = DateTimeOffset.UtcNow;
+        }
+    }
+
+    private async Task<string> WriteHandoverAsync(string kind, string logPath)
+    {
         var latest = runs.Values
             .Where(run => run.Action == kind && run.Status == "succeeded")
             .OrderByDescending(run => run.StartedAt)
@@ -60,6 +107,8 @@ public sealed class ScanManager(
         {
             report = Path.Combine(rootPath, "samples", $"{kind}-report.json");
         }
+
+        await File.AppendAllTextAsync(logPath, $"Report: {report}\n");
 
         var changeSpecs = Path.Combine(options.Value.RepoPath, "change-specs");
         var number = Directory.EnumerateFiles(changeSpecs, "FIX-*.md")
@@ -73,7 +122,7 @@ public sealed class ScanManager(
         var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
         if (claude is not null)
         {
-            var logPath = Path.Combine(runtimePath, $"triage-{kind}-{number:00}.log");
+            await File.AppendAllTextAsync(logPath, "Claude is reading the report.\n");
             var prompt =
                 $"Read and triage the {kind} JSON report at {report}. " +
                 "Classify real findings and false alarms with reasons and priorities. " +
@@ -98,14 +147,20 @@ public sealed class ScanManager(
             else
             {
                 analysis = $"Claude triage exited with {exitCode}; deterministic sample triage was used.";
+                await File.AppendAllTextAsync(logPath, $"{analysis}\n");
             }
+        }
+        else
+        {
+            await File.AppendAllTextAsync(logPath, $"{analysis}\n");
         }
 
         var content = kind == "zap"
             ? ZapSpec(id, report, analysis)
             : SemgrepSpec(id, report, analysis);
         await File.WriteAllTextAsync(outputPath, content);
-        return (id, outputPath);
+        await File.AppendAllTextAsync(logPath, $"Wrote {outputPath}\n");
+        return id;
     }
 
     public RunState? Get(string id)

@@ -224,14 +224,16 @@ app.MapPost("/api/scans/{kind}", (
         return Results.NotFound();
     }
 });
-app.MapPost("/api/scans/{kind}/triage", async (
+app.MapPost("/api/scans/{kind}/triage", (
     string kind,
     ScanManager manager) =>
 {
     try
     {
-        var result = await manager.TriageAsync(kind);
-        return Results.Ok(new { id = result.Id, path = result.Path });
+        var result = manager.StartTriage(kind);
+        return result.Started
+            ? Results.Accepted($"/api/runs/{result.Run.Id}", result.Run)
+            : Results.Conflict(result.Run);
     }
     catch (ArgumentOutOfRangeException)
     {
