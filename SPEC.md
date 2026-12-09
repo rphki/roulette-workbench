@@ -59,8 +59,8 @@ The workbench has its own repository because it creates branches and worktrees i
 - Stop ends the whole process tree (`Process.Kill(entireProcessTree: true)`) for the selected service. Services are not auto-stopped when the Workbench process exits.
 - The Workbench persists service PIDs under `runtime/services/<id>.pid` and re-attaches to still-running processes on restart.
 - Each process writes its log to `runtime/services/<id>.log`.
-- Operations shows a short log tail and streams only new lines (WB-05). It does not replay whole historical files.
-- A service with a port has three states: stopped, running (the process exists) and healthy (`GET /health` returns 200). For a worker, the workbench shows whether the process runs, and the time and content of its last bet from the log.
+- Operations watches every service on one server-sent event stream: status snapshots and a short tail of new log lines (WB-05, FIX-03). It does not open a stream per service and does not replay whole historical files.
+- A service with a port has three states: stopped, running (the process exists) and healthy (`GET /health` returns 200). The page shows `starting` or `stopping` as soon as the button is clicked, until the next snapshot catches up. For a worker, the workbench shows whether the process runs. Above the buttons it shows the hour and a round number for the latest bet: the time is muted, and `Round n` is the nth distinct round id seen for that table during that local hour (WB-12).
 
 ## Change specs and merge requests
 
@@ -76,8 +76,8 @@ The Workbench implements the base behavior plus all eleven WB changes:
 
 - Operations controls the four APIs and two independent NPC profiles from
   `services.json`. Missing projects are hidden. Status distinguishes stopped,
-  running, and healthy; logs stream through SSE and are kept in
-  `runtime/services/`.
+  running, and healthy. One Operations SSE stream carries those snapshots and
+  the log tails in `runtime/services/`.
 - Development runs one concurrent build or test action of each type and streams
   its stored run log. Semgrep and ZAP scans save JSON reports and fall back to
   completed reports under `samples/` when the external tool cannot produce one.

@@ -25,7 +25,8 @@
     "name": "Game.Api",
     "project": "src/Game.Api",
     "port": 5101,
-    "order": 4
+    "order": 4,
+    "page": true
   },
   {
     "id": "npc-cautious",

@@ -16,7 +16,8 @@ public sealed record ServiceDefinition(
     string Project,
     int? Port,
     int Order,
-    string[]? Args);
+    string[]? Args,
+    bool Page = false);
 
 public sealed record ServiceView(
     string Id,
@@ -27,7 +28,9 @@ public sealed record ServiceView(
     bool Running,
     bool Healthy,
     string? Url,
-    string? LastActivity);
+    string? LastActivity,
+    string? ActivityWhen = null,
+    string? ActivityRound = null);
 
 public sealed record PermissionProfile(
     string Id,

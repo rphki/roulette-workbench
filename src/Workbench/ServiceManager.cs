@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.NetworkInformation;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -13,6 +15,8 @@ public sealed class ServiceManager : IAsyncDisposable
     private readonly ILogger<ServiceManager> logger;
     private readonly string runtimePath;
     private readonly IReadOnlyList<ServiceDefinition> catalog;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly ConcurrentDictionary<string, ManagedProcess> processes =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -41,56 +45,64 @@ public sealed class ServiceManager : IAsyncDisposable
             .OrderBy(item => item.Order)
             .ToArray();
         ReattachRunningProcesses();
+        LoadRoundClock();
     }
 
     public IReadOnlyList<ServiceDefinition> Catalog => catalog;
 
     public async Task<IReadOnlyList<ServiceView>> GetStatusAsync(CancellationToken cancellationToken)
     {
-        var views = new List<ServiceView>();
-        foreach (var item in catalog)
-        {
-            RefreshProcessEntry(item.Id);
-            var running = IsServiceRunning(item.Id);
-            var portBusy = item.Port is not null && IsPortInUse(item.Port.Value);
-            var healthy = false;
-            if (running && item.Port is null)
-            {
-                healthy = true;
-            }
-            else if ((running || portBusy) && item.Port is not null)
-            {
-                try
-                {
-                    using var response = await clients.CreateClient().GetAsync(
-                        $"http://localhost:{item.Port}/health",
-                        cancellationToken);
-                    healthy = response.IsSuccessStatusCode;
-                }
-                catch (HttpRequestException)
-                {
-                    healthy = false;
-                }
-                catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    healthy = false;
-                }
-            }
-
-            var active = running || healthy || portBusy;
-            views.Add(new ServiceView(
-                item.Id,
-                item.Name,
-                item.Port,
-                item.Order,
-                healthy ? "healthy" : active ? "running" : "stopped",
-                active,
-                healthy,
-                item.Port is null ? null : $"http://localhost:{item.Port}",
-                ReadLastActivity(item.Id)));
-        }
-
+        var views = await Task.WhenAll(catalog.Select(item => BuildViewAsync(item, cancellationToken)));
         return views;
+    }
+
+    public async Task WriteOperationsAsync(HttpResponse response, CancellationToken cancellationToken)
+    {
+        response.ContentType = "text/event-stream";
+        response.Headers.CacheControl = "no-cache";
+        response.Headers.Connection = "keep-alive";
+
+        var positions = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        string? previous = null;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var services = await GetStatusAsync(cancellationToken);
+                var payload = JsonSerializer.Serialize(services, JsonOptions);
+                if (!string.Equals(payload, previous, StringComparison.Ordinal))
+                {
+                    previous = payload;
+                    await WriteEventAsync(response, "snapshot", payload, cancellationToken);
+                }
+
+                foreach (var item in catalog)
+                {
+                    foreach (var update in ReadLogUpdates(item.Id, positions))
+                    {
+                        if (update.Reset)
+                        {
+                            var reset = JsonSerializer.Serialize(new { id = item.Id }, JsonOptions);
+                            await WriteEventAsync(response, "log-reset", reset, cancellationToken);
+                        }
+
+                        if (update.Line is not null)
+                        {
+                            var line = JsonSerializer.Serialize(
+                                new { id = item.Id, line = update.Line },
+                                JsonOptions);
+                            await WriteEventAsync(response, "log", line, cancellationToken);
+                        }
+                    }
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The browser closed the Operations stream.
+        }
     }
 
     public Task<bool> StartAsync(string id)
@@ -471,6 +483,142 @@ public sealed class ServiceManager : IAsyncDisposable
             .Any(endpoint => endpoint.Port == port);
     }
 
+    private async Task<ServiceView> BuildViewAsync(
+        ServiceDefinition item,
+        CancellationToken cancellationToken)
+    {
+        RefreshProcessEntry(item.Id);
+        var running = IsServiceRunning(item.Id);
+        var portBusy = item.Port is not null && IsPortInUse(item.Port.Value);
+        var healthy = false;
+        if (running && item.Port is null)
+        {
+            healthy = true;
+        }
+        else if ((running || portBusy) && item.Port is not null)
+        {
+            healthy = await ProbeHealthAsync(item.Port.Value, cancellationToken);
+        }
+
+        var active = running || healthy || portBusy;
+        var activity = DescribeRound(item.Id);
+        return new ServiceView(
+            item.Id,
+            item.Name,
+            item.Port,
+            item.Order,
+            healthy ? "healthy" : active ? "running" : "stopped",
+            active,
+            healthy,
+            item.Page && item.Port is not null ? $"http://localhost:{item.Port}" : null,
+            ReadLastBetLine(item.Id),
+            activity.When,
+            activity.Round);
+    }
+
+    private async Task<bool> ProbeHealthAsync(int port, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            using var response = await clients.CreateClient().GetAsync(
+                $"http://localhost:{port}/health",
+                timeout.Token);
+            return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task WriteEventAsync(
+        HttpResponse response,
+        string name,
+        string data,
+        CancellationToken cancellationToken)
+    {
+        await response.WriteAsync($"event: {name}\ndata: {data}\n\n", cancellationToken);
+        await response.Body.FlushAsync(cancellationToken);
+    }
+
+    private List<LogUpdate> ReadLogUpdates(string id, Dictionary<string, long> positions)
+    {
+        var updates = new List<LogUpdate>();
+        var path = GetLogPath(id);
+        var position = positions.GetValueOrDefault(id, -1);
+        if (!File.Exists(path))
+        {
+            if (position >= 0)
+            {
+                positions[id] = -1;
+                updates.Add(new LogUpdate(true, null));
+            }
+
+            return updates;
+        }
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (position < 0)
+            {
+                position = FindLineTailOffset(stream, 150);
+            }
+            else if (stream.Length < position)
+            {
+                updates.Add(new LogUpdate(true, null));
+                position = FindLineTailOffset(stream, 150);
+            }
+
+            if (stream.Length > position)
+            {
+                stream.Position = position;
+                var unread = (int)Math.Min(stream.Length - position, 64 * 1024);
+                var chunkBytes = new byte[unread];
+                var read = stream.Read(chunkBytes, 0, unread);
+                long consumed = 0;
+                var start = 0;
+                for (var index = 0; index < read; index++)
+                {
+                    if (chunkBytes[index] != (byte)'\n')
+                    {
+                        continue;
+                    }
+
+                    var length = index - start;
+                    if (length > 0 && chunkBytes[index - 1] == (byte)'\r')
+                    {
+                        length--;
+                    }
+
+                    if (length > 0)
+                    {
+                        updates.Add(new LogUpdate(false, Encoding.UTF8.GetString(chunkBytes, start, length)));
+                    }
+
+                    start = index + 1;
+                    consumed = start;
+                }
+
+                position += consumed;
+            }
+
+            positions[id] = position;
+        }
+        catch (IOException)
+        {
+            // The log is being replaced. The next pass reads the new file.
+        }
+
+        return updates;
+    }
+
     private async Task WaitForHealthAsync(int port)
     {
         for (var attempt = 0; attempt < 30; attempt++)
@@ -493,7 +641,23 @@ public sealed class ServiceManager : IAsyncDisposable
         }
     }
 
-    private string? ReadLastActivity(string id)
+    private string? ReadLastBetLine(string id)
+    {
+        return ReadLastBet(id)?.Line;
+    }
+
+    private RoundLabel DescribeRound(string id)
+    {
+        var bet = ReadLastBet(id);
+        if (bet is null)
+        {
+            return default;
+        }
+
+        return ObserveRound(bet.Value.Table, bet.Value.RoundId, DateTimeOffset.Now);
+    }
+
+    private BetSight? ReadLastBet(string id)
     {
         var path = GetLogPath(id);
         if (!File.Exists(path))
@@ -507,13 +671,18 @@ public sealed class ServiceManager : IAsyncDisposable
             var offset = FindLineTailOffset(stream, 200);
             stream.Position = offset;
             using var reader = new StreamReader(stream);
-            string? match = null;
+            BetSight? match = null;
             while (reader.ReadLine() is { } line)
             {
-                if (line.Contains("NPC bet", StringComparison.OrdinalIgnoreCase))
+                var table = Token(line, "Table");
+                var roundId = Token(line, "RoundId");
+                if (table is null || roundId is null ||
+                    !line.Contains("NPC bet", StringComparison.OrdinalIgnoreCase))
                 {
-                    match = line;
+                    continue;
                 }
+
+                match = new BetSight(line, table, roundId);
             }
 
             return match;
@@ -522,6 +691,119 @@ public sealed class ServiceManager : IAsyncDisposable
         {
             return null;
         }
+    }
+
+    private RoundLabel ObserveRound(string table, string roundId, DateTimeOffset seenAt)
+    {
+        lock (roundClockGate)
+        {
+            if (!roundClocks.TryGetValue(table, out var clock))
+            {
+                clock = new TableRoundClock();
+                roundClocks[table] = clock;
+            }
+
+            if (clock.Rounds.TryGetValue(roundId, out var existing))
+            {
+                return new RoundLabel(FormatHour(clock.Hour), $"Round {existing}");
+            }
+
+            var hour = new DateTimeOffset(
+                seenAt.Year,
+                seenAt.Month,
+                seenAt.Day,
+                seenAt.Hour,
+                0,
+                0,
+                seenAt.Offset);
+            if (clock.Rounds.Count == 0 || clock.Hour != hour)
+            {
+                clock.Hour = hour;
+                clock.Next = 1;
+                clock.Rounds.Clear();
+            }
+
+            var number = clock.Next++;
+            clock.Rounds[roundId] = number;
+            SaveRoundClock();
+            return new RoundLabel(FormatHour(clock.Hour), $"Round {number}");
+        }
+    }
+
+    private void LoadRoundClock()
+    {
+        if (!File.Exists(RoundClockPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var stored = JsonSerializer.Deserialize<Dictionary<string, TableRoundClock>>(
+                File.ReadAllText(RoundClockPath),
+                JsonOptions);
+            if (stored is null)
+            {
+                return;
+            }
+
+            foreach (var (table, clock) in stored)
+            {
+                clock.Rounds = new Dictionary<string, int>(
+                    clock.Rounds ?? new Dictionary<string, int>(),
+                    StringComparer.Ordinal);
+                roundClocks[table] = clock;
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or IOException)
+        {
+            logger.LogWarning(exception, "Could not read the round clock");
+        }
+    }
+
+    private void SaveRoundClock()
+    {
+        var json = JsonSerializer.Serialize(roundClocks, JsonOptions);
+        File.WriteAllText(RoundClockPath, json);
+    }
+
+    private static string FormatHour(DateTimeOffset hour)
+    {
+        return hour.ToString("MMM d HH", CultureInfo.InvariantCulture) + ":00";
+    }
+
+    private static string? Token(string line, string key)
+    {
+        var marker = key + "=";
+        var start = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+        {
+            return null;
+        }
+
+        start += marker.Length;
+        var end = line.IndexOf(' ', start);
+        return end < 0 ? line[start..] : line[start..end];
+    }
+
+    private string RoundClockPath => Path.Combine(runtimePath, "round-clock.json");
+
+    private readonly object roundClockGate = new();
+
+    private readonly Dictionary<string, TableRoundClock> roundClocks =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly record struct BetSight(string Line, string Table, string RoundId);
+
+    private readonly record struct RoundLabel(string? When, string? Round);
+
+    private sealed class TableRoundClock
+    {
+        public DateTimeOffset Hour { get; set; }
+
+        public int Next { get; set; } = 1;
+
+        public Dictionary<string, int> Rounds { get; set; } = new(StringComparer.Ordinal);
     }
 
     private static long FindLineTailOffset(FileStream stream, int lineCount)
@@ -558,6 +840,8 @@ public sealed class ServiceManager : IAsyncDisposable
 
         return 0;
     }
+
+    private readonly record struct LogUpdate(bool Reset, string? Line);
 
     private sealed class ManagedProcess(Process process, FileStream stream) : IDisposable
     {

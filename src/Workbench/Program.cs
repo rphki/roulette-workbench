@@ -86,23 +86,11 @@ app.MapPost("/api/services/stop-all", async (ServiceManager manager) =>
     await manager.StopAllAsync();
     return Results.Ok();
 });
-app.MapGet("/api/services/{id}/events", async (
-    string id,
+app.MapGet("/api/operations/events", async (
     HttpContext context,
     ServiceManager manager) =>
 {
-    string path;
-    try
-    {
-        path = manager.GetLogPath(id);
-    }
-    catch (KeyNotFoundException)
-    {
-        context.Response.StatusCode = StatusCodes.Status404NotFound;
-        return;
-    }
-
-    await StreamFileAsync(context, path, () => false, initialTailLines: 150);
+    await manager.WriteOperationsAsync(context.Response, context.RequestAborted);
 });
 
 app.MapPost("/api/actions/{action}", (
