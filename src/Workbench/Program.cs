@@ -132,12 +132,33 @@ app.MapGet("/api/runs/{id}/events", async (
 });
 
 app.MapGet("/api/specs", (SpecManager manager) => Results.Ok(manager.List()));
-app.MapPost("/api/specs/{id}/approve", (string id, SpecManager manager) =>
+app.MapGet("/api/specs/{id}", (string id, SpecManager manager) =>
 {
     try
     {
-        manager.Approve(id);
-        return Results.Ok();
+        return Results.Ok(manager.ReadDocument(id));
+    }
+    catch (Exception exception) when (exception is ArgumentException or FileNotFoundException)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
+app.MapPost("/api/specs/{id}/approve", async (string id, SpecManager manager) =>
+{
+    try
+    {
+        return SpecStatus(await manager.ApproveAsync(id));
+    }
+    catch (Exception exception) when (exception is ArgumentException or FileNotFoundException)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
+app.MapPost("/api/specs/{id}/done", async (string id, SpecManager manager) =>
+{
+    try
+    {
+        return SpecStatus(await manager.MarkDoneAsync(id));
     }
     catch (Exception exception) when (exception is ArgumentException or FileNotFoundException)
     {
@@ -226,6 +247,13 @@ static IResult ToActionResult((bool Started, string Message) result)
     return result.Started
         ? Results.Accepted(value: new { message = result.Message })
         : Results.Conflict(new { error = result.Message });
+}
+
+static IResult SpecStatus(SpecStatusResult result)
+{
+    return result.Committed
+        ? Results.Ok(new { message = result.Message })
+        : Results.Json(new { error = result.Message }, statusCode: StatusCodes.Status500InternalServerError);
 }
 
 static IResult ToCompletionResult((bool Succeeded, string Message) result)

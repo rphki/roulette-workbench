@@ -79,7 +79,13 @@ public sealed class MergeRequestState
     ];
 
     [JsonIgnore]
+    public bool CanAct =>
+        Status is not "merged" and not "rejected" &&
+        Directory.Exists(WorktreePath);
+
+    [JsonIgnore]
     public bool CanApprove =>
+        CanAct &&
         Status == "ready" &&
         Pipeline.Count > 0 &&
         Pipeline.All(step => step.Status == "passed");
@@ -94,6 +100,7 @@ public sealed record MergeRequestView(
     string? Review,
     string? UpdateNote,
     IReadOnlyList<PipelineStep> Pipeline,
+    bool CanAct,
     bool CanApprove,
     string Diff);
 
@@ -111,6 +118,11 @@ public sealed record WorkflowVariant(
 public sealed record SpecView(
     string Id,
     string Title,
-    string FileName,
     bool Approved,
     bool RequiresApproval);
+
+public sealed record SpecDocument(string Id, string Title, string Content);
+
+public sealed record SpecFlag(bool Approved, bool Done);
+
+public sealed record SpecStatusResult(bool Committed, string Message);

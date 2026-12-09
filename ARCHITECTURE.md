@@ -47,7 +47,7 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 | `MergeRequestManager` | Worktrees, Claude actions, pipeline, diff and merge/reject |
 | `ScanManager` | Semgrep/ZAP execution, report fallback, and FIX handover specs written into the Roulette `change-specs/` folder |
 | `WorkflowManager` | Loads and selects strict/lean approval policy |
-| `SpecManager` | Lists Roulette `change-specs/` and records strict-workflow approvals under `runtime/spec-approvals/` |
+| `SpecManager` | Lists open Roulette specs and commits `change-specs/status.json` on Roulette `main` when a spec is approved or marked done |
 
 The browser can submit only IDs already exposed by the app and fixed action
 names. Process arguments are assembled server-side. Runtime state is under the
@@ -71,6 +71,10 @@ The copied spec and implementation are committed before the sequential
 build → test → Semgrep → review pipeline. Review and triage use Claude's plan
 permission mode; review additionally compares Git status before and after.
 
-Update merges `main` into the branch. A failed merge is handed to Claude in the
-same worktree, then the pipeline is reset and rerun. Approval is accepted only
-when all four steps passed and merges with `--no-ff` in the main checkout.
+Update merges `main` into the branch. Only a merge that leaves unmerged files is
+handed to Claude in the same worktree. A missing worktree or any other failure
+before a conflict is a failed update, not a conflict (FIX-05). The pipeline is
+reset and rerun after a successful update. Approval is accepted only when all
+four steps passed and the worktree still exists, and merges with `--no-ff` in
+the main checkout. Approve and Reject then remove the worktree, the branch, and
+the runtime record, so the row leaves the list.

@@ -1,5 +1,5 @@
 {
-  "activeVariant": "lean",
+  "activeVariant": "strict",
   "variants": {
     "strict": {
       "label": "Strict \u00B7 approve spec and merge",

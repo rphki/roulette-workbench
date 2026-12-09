@@ -27,6 +27,9 @@ dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhos
 
 - Tickets for this app are `change-specs/WB-<nn>.md` and `change-specs/FIX-<nn>.md`.
 - Roulette tickets (`CS-*`) belong in the Roulette repo under `change-specs/`, not here.
+- Roulette completion is `change-specs/status.json` in the Roulette repo, not under `runtime/`. The Development list shows only tickets that are not `done`.
+- Approving a spec commits `approved` on Roulette `main`. Marking a spec done, and approving its merge request, commits `approved` and `done` there.
+- Do not mark a Roulette ticket done from this repo’s own `change-specs/`. Hand-finished Roulette work follows `roulette/AGENTS.md`.
 
 ## Boundaries
 

@@ -64,11 +64,12 @@ The workbench has its own repository because it creates branches and worktrees i
 
 ## Change specs and merge requests
 
-- Development lists the Markdown files in the Roulette repo’s `change-specs/` (`Roulette:RepoPath`). Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on and are written into that same Roulette folder (FIX-04). Tickets for the workbench itself stay in this repo’s `change-specs/` and are not listed there. Spec approvals stay under this repo’s `runtime/spec-approvals/`.
+- Development lists open Markdown specs in the Roulette repo’s `change-specs/` (`Roulette:RepoPath`). A ticket is open when `change-specs/status.json` has no `done: true` entry for its id (WB-13). Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on and are written into that same Roulette folder (FIX-04). Tickets for the workbench itself stay in this repo’s `change-specs/` and are not listed there.
+- `approved` and `done` are committed in that status file on Roulette `main`. Approve sets `approved`. Done, including after a merge request is approved, sets both. Hand-finished work uses the same file, as described in the Roulette `AGENTS.md`.
 - When a spec is implemented, it goes into the branch as `changes/<id>.md`. This way, it is part of the merge request and then of the Roulette history.
-- A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. The workbench keeps the status in `runtime/mrs/<id>.json`.
-- “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree and the branch.
-- “Reject” removes the worktree and the branch without a merge.
+- A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. While it is open, the workbench keeps the status in `runtime/mrs/<id>.json`.
+- “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree, the branch, and that runtime record. The row leaves the list (FIX-05).
+- “Reject” removes the worktree, the branch, and the runtime record without a merge. The row leaves the list (FIX-05).
 
 ## Implemented final behavior (WB-01 through WB-11)
 
@@ -84,13 +85,17 @@ The Workbench implements the base behavior plus all eleven WB changes:
 - Scan triage invokes Claude with a visible read-only profile when available.
   The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec into
   the Roulette repo’s `change-specs/`. Development lists that folder, not the
-  workbench’s own `WB-*` and `FIX-*` tickets (FIX-04).
+  workbench’s own `WB-*` and `FIX-*` tickets (FIX-04). Done tickets stay in
+  the folder and drop off the Development list (WB-13).
 - Implement creates `mr/<id>` and a sibling worktree, copies the spec to
   `changes/<id>.md`, invokes Claude with the worktree implementation profile,
   commits, and runs build, test, Semgrep, and read-only review in sequence.
 - Merge requests show their diff and pipeline. They support parallel worktrees,
   explicit review, update from main with Claude conflict resolution, rejection,
-  and `--no-ff` approval. Approval is disabled unless every pipeline step passed.
+  and `--no-ff` approval. Approval is disabled unless every pipeline step passed
+  and the worktree still exists. Review, update, and reject are disabled when
+  the worktree is gone. Only a merge that leaves unmerged files is a conflict.
+  Approve and reject drop the row (FIX-05).
 - `workflow.json` supplies `lean` and `strict` variants. Strict pauses for spec
   approval before implementation; both variants pause for merge approval.
   Workflow approvals are stored only under ignored `runtime/`.

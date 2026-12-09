@@ -90,6 +90,7 @@ public sealed class MergeRequestManager
             state.Review,
             state.UpdateNote,
             state.Pipeline,
+            state.CanAct,
             state.CanApprove,
             await GetDiffAsync(state));
     }
@@ -110,6 +111,12 @@ public sealed class MergeRequestManager
         if (!states.TryGetValue(id, out var state))
         {
             return (false, "Merge request not found.");
+        }
+
+        var closed = ClosedReason(state);
+        if (closed is not null)
+        {
+            return (false, closed);
         }
 
         if (!busy.TryAdd(id, 0))
@@ -141,6 +148,12 @@ public sealed class MergeRequestManager
             return (false, "Merge request not found.");
         }
 
+        var closed = ClosedReason(state);
+        if (closed is not null)
+        {
+            return (false, closed);
+        }
+
         if (!busy.TryAdd(id, 0))
         {
             return (false, "Merge request is busy.");
@@ -156,6 +169,12 @@ public sealed class MergeRequestManager
         if (!states.TryGetValue(id, out var state))
         {
             return (false, "Merge request not found.");
+        }
+
+        var closed = ClosedReason(state);
+        if (closed is not null)
+        {
+            return (false, closed);
         }
 
         if (!state.CanApprove)
@@ -182,10 +201,12 @@ public sealed class MergeRequestManager
                 return (false, "Merge failed. Update the branch from main and retry.");
             }
 
-            state.Status = "merged";
-            await SaveAsync(state);
             await CleanupAsync(state, deleteBranch: true);
-            return (true, "Merged into main and removed the worktree and branch.");
+            var marked = await specs.MarkDoneAsync(state.Id);
+            Forget(state.Id);
+            return marked.Committed
+                ? (true, "Merged into main and removed the merge request.")
+                : (true, $"Merged into main and removed the merge request. {marked.Message}");
         }
         finally
         {
@@ -200,6 +221,12 @@ public sealed class MergeRequestManager
             return (false, "Merge request not found.");
         }
 
+        var closed = ClosedReason(state);
+        if (closed is not null)
+        {
+            return (false, closed);
+        }
+
         if (!busy.TryAdd(id, 0))
         {
             return (false, "Merge request is busy.");
@@ -208,9 +235,8 @@ public sealed class MergeRequestManager
         try
         {
             await CleanupAsync(state, deleteBranch: true);
-            state.Status = "rejected";
-            await SaveAsync(state);
-            return (true, "Rejected and removed the worktree and branch.");
+            Forget(state.Id);
+            return (true, "Rejected and removed the merge request.");
         }
         finally
         {
@@ -256,7 +282,8 @@ public sealed class MergeRequestManager
                 var prompt =
                     $"Implement the change spec at changes/{state.Id}.md in this Roulette repository. " +
                     "Follow AGENTS.md and existing architecture. Run focused tests. " +
-                    "You may only edit files inside this worktree.";
+                    "You may only edit files inside this worktree. " +
+                    "Do not edit change-specs/status.json. The workbench marks the spec done on main when this merge request is approved.";
                 var claudeExit = await ProcessRunner.RunAsync(
                     claude,
                     [
@@ -433,6 +460,14 @@ public sealed class MergeRequestManager
     {
         try
         {
+            if (!Directory.Exists(state.WorktreePath))
+            {
+                state.Status = "failed";
+                state.UpdateNote = "The worktree is gone, so main was not merged.";
+                await SaveAsync(state);
+                return;
+            }
+
             state.Status = "updating";
             ResetPipeline(state);
             await SaveAsync(state);
@@ -445,6 +480,14 @@ public sealed class MergeRequestManager
                 CancellationToken.None);
             if (mergeExit != 0)
             {
+                if (!await HasUnmergedPathsAsync(state))
+                {
+                    state.Status = "failed";
+                    state.UpdateNote = "Update from main failed before a merge conflict. See update-main.log.";
+                    await SaveAsync(state);
+                    return;
+                }
+
                 var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
                 if (claude is null)
                 {
@@ -467,7 +510,7 @@ public sealed class MergeRequestManager
                     state.WorktreePath,
                     log,
                     CancellationToken.None);
-                if (resolveExit != 0 || (await GitTextAsync(state, ["diff", "--name-only", "--diff-filter=U"])).Length > 0)
+                if (resolveExit != 0 || await HasUnmergedPathsAsync(state))
                 {
                     state.Status = "conflict";
                     state.UpdateNote = "Claude could not resolve every merge conflict.";
@@ -528,6 +571,67 @@ public sealed class MergeRequestManager
         return firstNewline >= 0 ? text[(firstNewline + Environment.NewLine.Length)..] : text;
     }
 
+    private static string? ClosedReason(MergeRequestState state)
+    {
+        if (state.Status is "merged" or "rejected")
+        {
+            return "This merge request is already finished.";
+        }
+
+        if (!Directory.Exists(state.WorktreePath))
+        {
+            return "This merge request has no worktree.";
+        }
+
+        return null;
+    }
+
+    private async Task<bool> HasUnmergedPathsAsync(MergeRequestState state)
+    {
+        if (!Directory.Exists(state.WorktreePath))
+        {
+            return false;
+        }
+
+        var path = Path.Combine(runtimePath, state.Id, $"git-{Guid.NewGuid():N}.log");
+        var exitCode = await ProcessRunner.RunAsync(
+            "git",
+            ["diff", "--name-only", "--diff-filter=U"],
+            state.WorktreePath,
+            path,
+            CancellationToken.None);
+        var text = File.Exists(path) ? await File.ReadAllTextAsync(path) : string.Empty;
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+
+        if (exitCode != 0)
+        {
+            return false;
+        }
+
+        var firstNewline = text.IndexOf(Environment.NewLine, StringComparison.Ordinal);
+        var body = firstNewline >= 0 ? text[(firstNewline + Environment.NewLine.Length)..] : string.Empty;
+        return body.Trim().Length > 0;
+    }
+
+    private void Forget(string id)
+    {
+        states.TryRemove(id, out _);
+        var jsonPath = Path.Combine(runtimePath, $"{id}.json");
+        if (File.Exists(jsonPath))
+        {
+            File.Delete(jsonPath);
+        }
+
+        var directory = Path.Combine(runtimePath, id);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private async Task CleanupAsync(MergeRequestState state, bool deleteBranch)
     {
         var log = GetOperationLog(state, "cleanup");
@@ -568,20 +672,34 @@ public sealed class MergeRequestManager
 
     private void LoadStates()
     {
-        foreach (var path in Directory.EnumerateFiles(runtimePath, "*.json", SearchOption.TopDirectoryOnly))
+        var finished = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(runtimePath, "*.json", SearchOption.TopDirectoryOnly).ToArray())
         {
             try
             {
                 var state = JsonSerializer.Deserialize<MergeRequestState>(File.ReadAllText(path), JsonOptions);
-                if (state is not null)
+                if (state is null)
                 {
-                    states[state.Id] = state;
+                    continue;
                 }
+
+                if (state.Status is "merged" or "rejected")
+                {
+                    finished.Add(state.Id);
+                    continue;
+                }
+
+                states[state.Id] = state;
             }
             catch (JsonException exception)
             {
                 logger.LogWarning(exception, "Ignoring invalid merge request state at {Path}", path);
             }
+        }
+
+        foreach (var id in finished)
+        {
+            Forget(id);
         }
     }
 
