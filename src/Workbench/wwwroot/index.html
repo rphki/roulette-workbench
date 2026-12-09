@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Roulette Workbench</title>
+  <title>Workbench</title>
   <style>
     :root {
       color-scheme: dark;
@@ -77,12 +77,14 @@
     h2 { margin: 26px 0 12px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
     h3 { margin: 0; font-size: 15px; }
     .meta { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+    .activity { font-size: 12px; margin: 6px 0 10px; }
+    .activity .when { color: var(--muted); }
     .status { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
     .healthy .dot, .passed .dot, .succeeded .dot, .ready .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
     .running .dot, .pipeline .dot, .updating .dot, .implementing .dot { background: var(--blue); }
     .failed .dot, .conflict .dot { background: var(--red); }
-    .pending .dot, .blocked .dot { background: var(--amber); }
+    .pending .dot, .blocked .dot, .starting .dot, .stopping .dot { background: var(--amber); }
     pre {
       white-space: pre-wrap;
       overflow: auto;
@@ -94,7 +96,7 @@
       color: #b7c8d1;
       font: 12px/1.5 inherit;
     }
-    .service-log { min-height: 95px; }
+    .service-log { min-height: 95px; max-height: calc(260px - 2cm); font-size: 11px; line-height: 1.4; }
     .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
     .permission { border-left: 3px solid var(--blue); }
     .permission strong { display: block; margin-bottom: 5px; }
@@ -127,7 +129,7 @@
 </head>
 <body>
   <header>
-    <h1><span>●</span> Roulette Workbench</h1>
+    <h1><span>●</span> Workbench</h1>
     <nav>
       <button class="active" data-tab="operations">Operations</button>
       <button data-tab="development">Development</button>
@@ -139,7 +141,6 @@
       <div class="toolbar">
         <button class="primary" onclick="serviceAction('start-all')">Start all</button>
         <button onclick="serviceAction('stop-all')">Stop all</button>
-        <button onclick="loadServices()">Refresh</button>
       </div>
       <div id="service-grid" class="grid"></div>
     </section>
@@ -184,7 +185,7 @@
 
   <script>
     const logs = {};
-    const serviceStreams = {};
+    const pending = {};
     let activeRun;
 
     document.querySelectorAll('nav button').forEach(button => {
@@ -199,7 +200,7 @@
       .replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 
     async function request(url, options = {}) {
-      const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+      const response = await fetch(url, { cache: 'no-store', ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
       const text = await response.text();
       const data = text ? JSON.parse(text) : null;
       if (!response.ok) throw new Error(data?.error || data?.message || `${response.status} ${response.statusText}`);
@@ -215,24 +216,40 @@
       toast.timer = setTimeout(() => element.classList.add('hidden'), 5000);
     }
 
+    function buttonFlags(service) {
+      const starting = service.state === 'starting';
+      const stopping = service.state === 'stopping';
+      return {
+        start: starting || stopping || !!service.running,
+        stop: stopping || (!service.running && !starting),
+        restart: starting || stopping
+      };
+    }
+
+    function activityMarkup(service) {
+      if (!service.activityWhen || !service.activityRound) {
+        return `<div class="activity hidden"></div>`;
+      }
+      return `<div class="activity"><span class="when">${escapeHtml(service.activityWhen)}</span> <span class="round">${escapeHtml(service.activityRound)}</span></div>`;
+    }
+
     function renderServiceCard(service) {
-      const activity = service.lastActivity
-        ? `<div class="meta activity">${escapeHtml(service.lastActivity)}</div>`
-        : `<div class="meta activity hidden"></div>`;
+      const activity = activityMarkup(service);
+      const flags = buttonFlags(service);
       return `
         <article class="card" data-service-id="${escapeHtml(service.id)}">
           <div class="card-head">
             <div>
               <h3>${escapeHtml(service.name)}</h3>
-              <div class="meta">${service.port ? `localhost:${service.port}` : 'worker · no port'}</div>
+              ${service.port ? `<div class="meta">localhost:${service.port}</div>` : ''}
             </div>
             <span class="status ${service.state}"><i class="dot"></i><b>${service.state}</b></span>
           </div>
           ${activity}
           <div class="actions">
-            <button data-action="start" onclick="serviceAction('${service.id}', 'start')" ${service.running ? 'disabled' : ''}>Start</button>
-            <button data-action="stop" onclick="serviceAction('${service.id}', 'stop')" ${service.running ? '' : 'disabled'}>Stop</button>
-            <button data-action="restart" onclick="serviceAction('${service.id}', 'restart')">Restart</button>
+            <button data-action="start" onclick="serviceAction('${service.id}', 'start')" ${flags.start ? 'disabled' : ''}>Start</button>
+            <button data-action="stop" onclick="serviceAction('${service.id}', 'stop')" ${flags.stop ? 'disabled' : ''}>Stop</button>
+            <button data-action="restart" onclick="serviceAction('${service.id}', 'restart')" ${flags.restart ? 'disabled' : ''}>Restart</button>
             ${service.url ? `<a class="open-link" href="${service.url}" target="_blank"><button>Open</button></a>` : ''}
           </div>
           <pre id="log-${service.id}" class="service-log">${escapeHtml(logs[service.id] || 'No log output yet.')}</pre>
@@ -244,15 +261,17 @@
       status.className = `status ${service.state}`;
       status.innerHTML = `<i class="dot"></i><b>${escapeHtml(service.state)}</b>`;
       const activity = card.querySelector('.activity');
-      if (service.lastActivity) {
-        activity.textContent = service.lastActivity;
-        activity.classList.remove('hidden');
+      if (service.activityWhen && service.activityRound) {
+        activity.className = 'activity';
+        activity.innerHTML = `<span class="when">${escapeHtml(service.activityWhen)}</span> <span class="round">${escapeHtml(service.activityRound)}</span>`;
       } else {
-        activity.textContent = '';
-        activity.classList.add('hidden');
+        activity.className = 'activity hidden';
+        activity.innerHTML = '';
       }
-      card.querySelector('[data-action="start"]').disabled = !!service.running;
-      card.querySelector('[data-action="stop"]').disabled = !service.running;
+      const flags = buttonFlags(service);
+      card.querySelector('[data-action="start"]').disabled = flags.start;
+      card.querySelector('[data-action="stop"]').disabled = flags.stop;
+      card.querySelector('[data-action="restart"]').disabled = flags.restart;
       const open = card.querySelector('.open-link');
       if (service.url && !open) {
         card.querySelector('.actions').insertAdjacentHTML(
@@ -265,57 +284,135 @@
       }
     }
 
+    function overlayService(service) {
+      const intent = pending[service.id];
+      if (!intent) return service;
+      if (Date.now() - intent.since > 20000) {
+        delete pending[service.id];
+        return service;
+      }
+      if (intent.state === 'stopping') {
+        if (service.state === 'stopped') {
+          delete pending[service.id];
+          return service;
+        }
+        return { ...service, state: 'stopping' };
+      }
+      const progressed = service.state !== intent.baseline && service.state !== 'starting';
+      if (progressed && (service.state === 'running' || service.state === 'healthy')) {
+        delete pending[service.id];
+        return service;
+      }
+      if (service.state === 'stopped' || service.state === intent.baseline) {
+        return { ...service, state: 'starting' };
+      }
+      delete pending[service.id];
+      return service;
+    }
+
+    function applyServices(services) {
+      const grid = document.getElementById('service-grid');
+      const existing = new Map([...grid.querySelectorAll('[data-service-id]')]
+        .map(card => [card.dataset.serviceId, card]));
+      const seen = new Set();
+      for (const service of services.map(overlayService)) {
+        seen.add(service.id);
+        const card = existing.get(service.id);
+        if (card) updateServiceCard(card, service);
+        else grid.insertAdjacentHTML('beforeend', renderServiceCard(service));
+      }
+      for (const [id, card] of existing) {
+        if (!seen.has(id)) card.remove();
+      }
+    }
+
     async function loadServices() {
       try {
-        const services = await request('/api/services');
-        const grid = document.getElementById('service-grid');
-        const existing = new Map([...grid.querySelectorAll('[data-service-id]')]
-          .map(card => [card.dataset.serviceId, card]));
-        const seen = new Set();
-        for (const service of services) {
-          seen.add(service.id);
-          const card = existing.get(service.id);
-          if (card) {
-            updateServiceCard(card, service);
-          } else {
-            grid.insertAdjacentHTML('beforeend', renderServiceCard(service));
-          }
-          ensureServiceStream(service.id);
-        }
-        for (const [id, card] of existing) {
-          if (!seen.has(id)) card.remove();
-        }
+        applyServices(await request('/api/services'));
       } catch (error) {
         toast(error.message, true);
       }
     }
 
-    function ensureServiceStream(id) {
-      if (serviceStreams[id]) return;
-      const source = new EventSource(`/api/services/${id}/events`);
-      serviceStreams[id] = source;
-      source.addEventListener('reset', () => {
-        logs[id] = '';
-        const target = document.getElementById(`log-${id}`);
-        if (target) target.textContent = 'No log output yet.';
+    function resetServiceLog(id) {
+      logs[id] = '';
+      const target = document.getElementById(`log-${id}`);
+      if (target) target.textContent = 'No log output yet.';
+    }
+
+    function appendServiceLog(id, line) {
+      const intent = pending[id];
+      const failedStart = intent?.state === 'starting'
+        && intent.baseline === 'stopped'
+        && /Start failed|Process exited|already in use/i.test(line);
+      if (failedStart) delete pending[id];
+      logs[id] = `${logs[id] || ''}${line}\n`.split('\n').slice(-150).join('\n');
+      const target = document.getElementById(`log-${id}`);
+      if (target) {
+        target.textContent = logs[id];
+        target.scrollTop = target.scrollHeight;
+      }
+    }
+
+    function rememberIntent(id, state) {
+      const card = document.querySelector(`[data-service-id="${CSS.escape(id)}"]`);
+      const baseline = card?.querySelector('.status b')?.textContent || 'stopped';
+      pending[id] = { state, since: Date.now(), baseline };
+      if (!card) return;
+      const shown = overlayService({
+        id,
+        state: baseline,
+        running: baseline === 'running' || baseline === 'healthy',
+        activityWhen: card.querySelector('.activity .when')?.textContent || null,
+        activityRound: card.querySelector('.activity .round')?.textContent || null,
+        url: card.querySelector('.open-link')?.getAttribute('href') || null
       });
-      source.onmessage = event => {
-        const line = decodeURIComponent(escape(atob(event.data)));
-        logs[id] = `${logs[id] || ''}${line}\n`.split('\n').slice(-150).join('\n');
-        const target = document.getElementById(`log-${id}`);
-        if (target) {
-          target.textContent = logs[id];
-          target.scrollTop = target.scrollHeight;
-        }
+      updateServiceCard(card, shown);
+    }
+
+    function connectOperations() {
+      const source = new EventSource('/api/operations/events');
+      let opened = 0;
+      source.onopen = () => {
+        opened += 1;
+        if (opened === 1) return;
+        for (const id of Object.keys(logs)) resetServiceLog(id);
       };
+      source.addEventListener('snapshot', event => applyServices(JSON.parse(event.data)));
+      source.addEventListener('log-reset', event => resetServiceLog(JSON.parse(event.data).id));
+      source.addEventListener('log', event => {
+        const entry = JSON.parse(event.data);
+        appendServiceLog(entry.id, entry.line);
+      });
     }
 
     async function serviceAction(id, action) {
+      const marked = [];
+      const mark = (serviceId, state) => {
+        marked.push(serviceId);
+        rememberIntent(serviceId, state);
+      };
       try {
+        if (action === 'start' || action === 'restart') mark(id, 'starting');
+        else if (action === 'stop') mark(id, 'stopping');
+        else if (id === 'start-all') {
+          document.querySelectorAll('[data-service-id]').forEach(card => {
+            const state = card.querySelector('.status b')?.textContent;
+            if (state === 'stopped') mark(card.dataset.serviceId, 'starting');
+          });
+        } else if (id === 'stop-all') {
+          document.querySelectorAll('[data-service-id]').forEach(card => {
+            const state = card.querySelector('.status b')?.textContent;
+            if (state && state !== 'stopped') mark(card.dataset.serviceId, 'stopping');
+          });
+        }
         const endpoint = action ? `/api/services/${id}/${action}` : `/api/services/${id}`;
         await request(endpoint, { method: 'POST' });
-        setTimeout(loadServices, action === 'start' || id === 'start-all' ? 800 : 200);
-      } catch (error) { toast(error.message, true); }
+      } catch (error) {
+        for (const serviceId of marked) delete pending[serviceId];
+        toast(error.message, true);
+        loadServices();
+      }
     }
 
     async function startAction(action) {
@@ -452,10 +549,10 @@
       } catch (error) { toast(error.message, true); }
     }
 
+    connectOperations();
     Promise.all([loadServices(), loadPermissions(), loadWorkflow(), loadSpecs(), loadMrs()])
       .catch(error => toast(error.message, true));
     setInterval(() => {
-      if (document.getElementById('operations').classList.contains('active')) loadServices();
       if (document.getElementById('development').classList.contains('active')) loadMrs();
     }, 3000);
   </script>
