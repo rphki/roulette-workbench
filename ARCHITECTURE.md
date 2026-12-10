@@ -47,7 +47,7 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 | `MergeRequestManager` | Worktrees, Claude actions, pipeline, diff and merge/reject |
 | `ScanManager` | Semgrep/ZAP execution, report fallback, and FIX handover specs written into the Roulette `change-specs/` folder. ZAP triage writes one spec per finding Claude chooses to fix. |
 | `WorkflowManager` | Loads and selects strict/lean approval policy |
-| `SpecManager` | Lists open Roulette specs and commits `change-specs/status.json` on Roulette `main` when a spec is approved or marked done |
+| `SpecManager` | Lists open Roulette specs. Commits `change-specs/status.json` on Roulette `main` when a spec is approved or marked done, and commits a tracked spec removal when a ticket is deleted. |
 
 The browser can submit only IDs already exposed by the app and fixed action
 names. Process arguments are assembled server-side. Runtime state is under the
@@ -67,7 +67,7 @@ runtime/
 
 Implementation creates `mr/<id>` from `main` and a worktree under the configured
 sibling directory. Claude runs with that directory as its working directory.
-The copied spec and implementation are committed before the sequential
+The original `change-specs/<id>.md` and the implementation are committed on the branch before the sequential
 build → test → Semgrep → review pipeline. Review and triage use Claude's plan
 permission mode; review additionally compares Git status before and after.
 

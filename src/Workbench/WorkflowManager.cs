@@ -130,6 +130,56 @@ public sealed class SpecManager(
             : Task.FromResult(new SpecStatusResult(true, $"{id} is already done."));
     }
 
+    public async Task<SpecStatusResult> DeleteAsync(string id)
+    {
+        var path = GetPath(id);
+        var statusRemoved = RemoveStatus(id);
+        var tracked = await IsTrackedAsync(id);
+        File.Delete(path);
+        if (!tracked && !statusRemoved)
+        {
+            return new SpecStatusResult(true, $"Deleted {id}.");
+        }
+
+        var paths = new List<string>();
+        if (statusRemoved)
+        {
+            paths.Add("change-specs/status.json");
+        }
+
+        if (tracked)
+        {
+            paths.Add($"change-specs/{id}.md");
+        }
+
+        return await CommitAsync($"Discard spec {id}", paths);
+    }
+
+    public async Task<bool> IsTrackedAsync(string id)
+    {
+        ValidateId(id);
+        Directory.CreateDirectory(statusLogDirectory);
+        var logPath = Path.Combine(statusLogDirectory, $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmssfff}-ls.files.log");
+        var exitCode = await ProcessRunner.RunAsync(
+            "git",
+            ["ls-files", "--error-unmatch", "--", $"change-specs/{id}.md"],
+            repoPath,
+            logPath,
+            CancellationToken.None);
+        return exitCode == 0;
+    }
+
+    public async Task RemoveUntrackedAsync(string id)
+    {
+        var path = GetPath(id);
+        if (await IsTrackedAsync(id))
+        {
+            return;
+        }
+
+        File.Delete(path);
+    }
+
     private static string Title(string path, string id)
     {
         return File.ReadLines(path).FirstOrDefault()?.TrimStart('#', ' ') ?? id;
@@ -179,30 +229,68 @@ public sealed class SpecManager(
 
     private string StatusPath() => Path.Combine(specDirectory, "status.json");
 
-    private async Task<SpecStatusResult> CommitAsync(string message)
+    private bool RemoveStatus(string id)
+    {
+        lock (gate)
+        {
+            var status = Read();
+            if (status.TryGetValue(id, out var flag) && flag.Done)
+            {
+                throw new InvalidOperationException($"{id} is finished and stays in change-specs.");
+            }
+
+            if (!status.Remove(id))
+            {
+                return false;
+            }
+
+            Write(status);
+            return true;
+        }
+    }
+
+    private Task<SpecStatusResult> CommitAsync(string message) =>
+        CommitAsync(message, ["change-specs/status.json"]);
+
+    private async Task<SpecStatusResult> CommitAsync(string message, IReadOnlyList<string> paths)
     {
         Directory.CreateDirectory(statusLogDirectory);
         var logPath = Path.Combine(statusLogDirectory, $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmssfff}.log");
+        var addArguments = new List<string> { "add", "-A", "--" };
+        addArguments.AddRange(paths);
         var add = await ProcessRunner.RunAsync(
             "git",
-            ["add", "--", "change-specs/status.json"],
+            addArguments,
             repoPath,
             logPath,
             CancellationToken.None);
         if (add != 0)
         {
-            return new SpecStatusResult(false, "The status was saved, but git add failed. See the status log.");
+            return new SpecStatusResult(false, "The change was saved, but git add failed. See the status log.");
         }
 
+        var staged = await ProcessRunner.RunAsync(
+            "git",
+            ["diff", "--cached", "--quiet", "--", .. paths],
+            repoPath,
+            logPath,
+            CancellationToken.None);
+        if (staged == 0)
+        {
+            return new SpecStatusResult(true, message);
+        }
+
+        var commitArguments = new List<string> { "commit", "-m", message, "--" };
+        commitArguments.AddRange(paths);
         var commit = await ProcessRunner.RunAsync(
             "git",
-            ["commit", "-m", message, "--", "change-specs/status.json"],
+            commitArguments,
             repoPath,
             logPath,
             CancellationToken.None);
         return commit == 0
             ? new SpecStatusResult(true, message)
-            : new SpecStatusResult(false, "The status was saved, but the commit failed. See the status log.");
+            : new SpecStatusResult(false, "The change was saved, but the commit failed. See the status log.");
     }
 
     public static void ValidateId(string id)

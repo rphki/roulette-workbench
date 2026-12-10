@@ -111,6 +111,16 @@
       color: #ffe2a1;
     }
     .hidden { display: none !important; }
+    .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      border: 0;
+    }
     a { color: var(--blue); }
     .wide { grid-column: 1 / -1; }
     .sheet-wrap {
@@ -140,6 +150,15 @@
     .sheet .meta { margin: 4px 0 0; }
     .sheet .pipeline { margin: 0; }
     .sheet button { padding: 6px 10px; }
+    button.icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+    }
+    button.icon svg { display: block; }
     button.link {
       border: none;
       background: none;
@@ -269,7 +288,7 @@
       </div>
 
       <h2>Change specs</h2>
-      <p class="meta">Open Roulette tickets. Done tickets stay in <code>change-specs/</code> and are hidden.</p>
+      <p class="meta">Open Roulette tickets. Done tickets stay in <code>change-specs/</code> and are hidden. The trash icon deletes an open ticket.</p>
       <div id="specs"></div>
 
       <h2>Merge requests</h2>
@@ -288,6 +307,7 @@
 
   <script>
     const logs = {};
+    const trashIcon = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/><path d="M10 11v5M14 11v5"/></svg>';
     const pending = {};
     let activeRun;
     let runSource;
@@ -746,6 +766,7 @@
         <table class="sheet">
           <thead>
             <tr>
+              <th class="fit"><span class="sr">Delete</span></th>
               <th class="fit">Approve</th>
               <th class="fit">Implement</th>
               <th>Ticket</th>
@@ -755,6 +776,7 @@
           <tbody>
             ${specs.map(spec => `
               <tr>
+                <td class="fit"><button class="icon danger" title="Delete ticket" aria-label="Delete ${escapeHtml(spec.id)}" onclick="deleteSpec('${spec.id}')">${trashIcon}</button></td>
                 <td class="fit"><button onclick="approveSpec('${spec.id}')" ${spec.requiresApproval && !spec.approved ? '' : 'disabled'} title="${spec.requiresApproval ? 'Accept this spec' : 'The lean workflow does not require spec approval'}">Approve</button></td>
                 <td class="fit"><button class="primary" onclick="implement('${spec.id}')" ${spec.requiresApproval && !spec.approved ? 'disabled' : ''}>Implement</button></td>
                 <td><button class="link" onclick="openSpec('${spec.id}')">${escapeHtml(spec.title)}</button></td>
@@ -772,6 +794,14 @@
       try {
         const result = await request(`/api/specs/${id}/approve`, { method: 'POST' });
         toast(result?.message || `${id} approved.`);
+      } catch (error) { toast(error.message, true); }
+      await loadSpecs();
+    }
+
+    async function deleteSpec(id) {
+      try {
+        const result = await request(`/api/specs/${id}/delete`, { method: 'POST' });
+        toast(result?.message || `${id} deleted.`);
       } catch (error) { toast(error.message, true); }
       await loadSpecs();
     }

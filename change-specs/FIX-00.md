@@ -10,6 +10,6 @@ Add a short `WORKBENCH-SMOKE.md` note at the Roulette repository root stating th
 
 ## Acceptance
 
-- The implementation creates only `WORKBENCH-SMOKE.md` plus the copied `changes/FIX-00.md`.
+- The implementation creates only `WORKBENCH-SMOKE.md` and commits the original `change-specs/FIX-00.md` on the branch.
 - Build and tests still pass.
 - The merge request can be reviewed and rejected without changing Roulette `main`.

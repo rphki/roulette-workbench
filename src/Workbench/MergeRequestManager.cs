@@ -40,6 +40,8 @@ public sealed class MergeRequestManager
     public IReadOnlyCollection<MergeRequestState> States =>
         states.Values.OrderByDescending(state => state.CreatedAt).ToArray();
 
+    public bool IsOpen(string id) => states.ContainsKey(id);
+
     public async Task<(bool Started, string Message)> ImplementAsync(string id)
     {
         SpecManager.ValidateId(id);
@@ -234,6 +236,7 @@ public sealed class MergeRequestManager
 
         try
         {
+            RestoreUntrackedSpec(state);
             await CleanupAsync(state, deleteBranch: true);
             Forget(state.Id);
             return (true, "Rejected and removed the merge request.");
@@ -272,15 +275,16 @@ public sealed class MergeRequestManager
                 return;
             }
 
-            var changesDirectory = Path.Combine(state.WorktreePath, "changes");
-            Directory.CreateDirectory(changesDirectory);
-            File.Copy(state.SpecPath, Path.Combine(changesDirectory, $"{state.Id}.md"), overwrite: true);
+            var specDirectory = Path.Combine(state.WorktreePath, "change-specs");
+            Directory.CreateDirectory(specDirectory);
+            File.Copy(state.SpecPath, Path.Combine(specDirectory, $"{state.Id}.md"), overwrite: true);
+            await specs.RemoveUntrackedAsync(state.Id);
 
             var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
             if (claude is not null)
             {
                 var prompt =
-                    $"Implement the change spec at changes/{state.Id}.md in this Roulette repository. " +
+                    $"Implement the change spec at change-specs/{state.Id}.md in this Roulette repository. " +
                     "Follow AGENTS.md and existing architecture. Run focused tests. " +
                     "You may only edit files inside this worktree. " +
                     "Do not edit change-specs/status.json. The workbench marks the spec done on main when this merge request is approved.";
@@ -426,7 +430,7 @@ public sealed class MergeRequestManager
 
         var before = await GitTextAsync(state, ["status", "--porcelain"]);
         var prompt =
-            $"Review the diff for {state.Id} against main and changes/{state.Id}.md. " +
+            $"Review the diff for {state.Id} against main and change-specs/{state.Id}.md. " +
             "Check correctness, tests, security, and project rules. Do not modify files. " +
             "Return concise findings, or state that there are no blocking findings.";
         var log = GetOperationLog(state, "review");
@@ -630,6 +634,18 @@ public sealed class MergeRequestManager
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private void RestoreUntrackedSpec(MergeRequestState state)
+    {
+        var source = Path.Combine(state.WorktreePath, "change-specs", $"{state.Id}.md");
+        if (!File.Exists(source) || File.Exists(state.SpecPath))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(state.SpecPath)!);
+        File.Copy(source, state.SpecPath);
     }
 
     private async Task CleanupAsync(MergeRequestState state, bool deleteBranch)

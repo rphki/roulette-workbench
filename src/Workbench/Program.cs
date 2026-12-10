@@ -165,6 +165,22 @@ app.MapPost("/api/specs/{id}/done", async (string id, SpecManager manager) =>
         return Results.BadRequest(new { error = exception.Message });
     }
 });
+app.MapPost("/api/specs/{id}/delete", async (string id, SpecManager specs, MergeRequestManager mergeRequests) =>
+{
+    if (mergeRequests.IsOpen(id))
+    {
+        return Results.Conflict(new { error = "Reject the merge request before deleting this ticket." });
+    }
+
+    try
+    {
+        return SpecStatus(await specs.DeleteAsync(id));
+    }
+    catch (Exception exception) when (exception is ArgumentException or FileNotFoundException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+});
 app.MapPost("/api/specs/{id}/implement", async (
     string id,
     MergeRequestManager manager) =>

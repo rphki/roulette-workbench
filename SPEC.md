@@ -65,11 +65,11 @@ The workbench has its own repository because it creates branches and worktrees i
 ## Change specs and merge requests
 
 - Development lists open Markdown specs in the Roulette repo’s `change-specs/` (`Roulette:RepoPath`). A ticket is open when `change-specs/status.json` has no `done: true` entry for its id (WB-13). Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on and are written into that same Roulette folder (FIX-04). Tickets for the workbench itself stay in this repo’s `change-specs/` and are not listed there. The ticket title opens that spec rendered as Markdown: headings, lists, emphasis, links, tables, and fenced code (WB-15). HTML in the file is shown as text. Merge-request notes, diffs, and logs stay plain text.
-- `approved` and `done` are committed in that status file on Roulette `main`. Approve sets `approved`. Done, including after a merge request is approved, sets both. Hand-finished work uses the same file, as described in the Roulette `AGENTS.md`.
-- When a spec is implemented, it goes into the branch as `changes/<id>.md`. This way, it is part of the merge request and then of the Roulette history.
+- `approved` and `done` are committed in that status file on Roulette `main`. Approve sets `approved`. Done, including after a merge request is approved, sets both. Hand-finished work uses the same file, as described in the Roulette `AGENTS.md`. The trash icon deletes an open ticket (WB-16). An untracked file disappears without a commit. A tracked file, or a status entry already on `main`, is removed in one commit. Delete waits until an open merge request for that ticket is rejected.
+- When a spec is implemented, the branch commits the original `change-specs/<id>.md` (WB-16). The Workbench removes that file from the main checkout when it was untracked, so the merge does not collide with it. Reject copies it back, untracked, before it removes the worktree. Approve merges it onto `main` at that same path. Triage still only writes the file. Specs already merged under `changes/` stay there.
 - A merge request is a branch `mr/<id>` with a worktree, a description, a diff against `main` and a status. While it is open, the workbench keeps the status in `runtime/mrs/<id>.json`.
 - “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree, the branch, and that runtime record. The row leaves the list (FIX-05).
-- “Reject” removes the worktree, the branch, and the runtime record without a merge. The row leaves the list (FIX-05).
+- “Reject” copies an untracked spec back into the main checkout, then removes the worktree, the branch, and the runtime record without a merge. The merge-request row leaves the list and the ticket returns (FIX-05, WB-16).
 
 ## Implemented final behavior (WB-01 through WB-11)
 
@@ -97,9 +97,11 @@ The Workbench implements the base behavior plus all eleven WB changes:
   still writes one prepared handover spec and includes Claude’s summary. If
   the Claude CLI is missing or exits without a decision, ZAP triage writes
   that prepared sample spec instead.
-- Implement creates `mr/<id>` and a sibling worktree, copies the spec to
-  `changes/<id>.md`, invokes Claude with the worktree implementation profile,
-  commits, and runs build, test, Semgrep, and read-only review in sequence.
+- Implement creates `mr/<id>` and a sibling worktree, commits the original
+  `change-specs/<id>.md` on that branch, invokes Claude with the worktree
+  implementation profile, and runs build, test, Semgrep, and read-only review
+  in sequence (WB-16). The trash icon deletes an open ticket. An untracked
+  ticket goes away without a commit. Reject puts that untracked spec back.
 - Merge requests show their diff and pipeline. They support parallel worktrees,
   explicit review, update from main with Claude conflict resolution, rejection,
   and `--no-ff` approval. Approval is disabled unless every pipeline step passed
