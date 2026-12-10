@@ -10,7 +10,8 @@ public static class ProcessRunner
         string workingDirectory,
         string logPath,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string?>? environment = null)
+        IReadOnlyDictionary<string, string?>? environment = null,
+        string? stdoutPath = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         await using var log = new FileStream(
@@ -19,6 +20,17 @@ public static class ProcessRunner
             FileAccess.Write,
             FileShare.ReadWrite);
         await using var writer = new StreamWriter(log) { AutoFlush = true };
+        StreamWriter? stdoutWriter = null;
+        if (stdoutPath is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(stdoutPath))!);
+            stdoutWriter = new StreamWriter(
+                new FileStream(stdoutPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+            {
+                AutoFlush = true
+            };
+        }
+
         await writer.WriteLineAsync($"$ {fileName} {string.Join(' ', arguments)}");
 
         var startInfo = new ProcessStartInfo(fileName)
@@ -50,6 +62,7 @@ public static class ProcessRunner
                 lock (writer)
                 {
                     writer.WriteLine(eventArgs.Data);
+                    stdoutWriter?.WriteLine(eventArgs.Data);
                 }
             }
         };
@@ -70,6 +83,7 @@ public static class ProcessRunner
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             await process.WaitForExitAsync(cancellationToken);
+            process.WaitForExit();
             return process.ExitCode;
         }
         catch (OperationCanceledException)
@@ -85,6 +99,13 @@ public static class ProcessRunner
         {
             await writer.WriteLineAsync($"Unable to start command: {exception.Message}");
             return 127;
+        }
+        finally
+        {
+            lock (writer)
+            {
+                stdoutWriter?.Dispose();
+            }
         }
     }
 

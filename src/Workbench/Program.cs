@@ -39,7 +39,7 @@ app.MapGet("/api/permissions", () => Results.Ok(new Dictionary<string, Permissio
         "Read-only scan triage",
         MayChangeFiles: false,
         MayRunCommands: false,
-        Scope: "Scan report only; Workbench writes generated FIX specs",
+        Scope: "Scan report and Roulette code; Workbench writes generated FIX specs",
         Tools: ["Read", "Glob", "Grep"])
 }));
 

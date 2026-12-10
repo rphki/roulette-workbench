@@ -76,10 +76,9 @@ public sealed class ScanManager(
     {
         try
         {
-            var specId = await WriteHandoverAsync(kind, run.LogPath);
+            run.Note = await WriteHandoverAsync(kind, run.LogPath);
             run.ExitCode = 0;
             run.Status = "succeeded";
-            run.Note = $"Created {specId} from {kind} triage.";
         }
         catch (Exception exception)
         {
@@ -109,22 +108,137 @@ public sealed class ScanManager(
         }
 
         await File.AppendAllTextAsync(logPath, $"Report: {report}\n");
+        return kind == "zap"
+            ? await WriteZapHandoverAsync(logPath, report)
+            : await WriteSemgrepHandoverAsync(logPath, report);
+    }
 
-        var changeSpecs = Path.Combine(options.Value.RepoPath, "change-specs");
-        var number = Directory.EnumerateFiles(changeSpecs, "FIX-*.md")
-            .Select(path => Path.GetFileNameWithoutExtension(path))
-            .Select(name => int.TryParse(name.AsSpan(4), out var value) ? value : 0)
-            .DefaultIfEmpty()
-            .Max() + 1;
-        var id = $"FIX-{number:00}";
-        var outputPath = Path.Combine(changeSpecs, $"{id}.md");
+    private async Task<string> WriteZapHandoverAsync(string logPath, string report)
+    {
+        var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
+        if (claude is null)
+        {
+            var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
+            await File.AppendAllTextAsync(logPath, $"{analysis}\n");
+            var fallbackId = $"FIX-{NextFixNumber():00}";
+            await WriteSpecAsync(logPath, fallbackId, ZapSpec(fallbackId, report, analysis));
+            return $"Created {fallbackId} from zap triage.";
+        }
+
+        await File.AppendAllTextAsync(
+            logPath,
+            $"Claude is reading the ZAP report and the Roulette code in {options.Value.RepoPath}.\n");
+        var arguments = new List<string>
+        {
+            "-p",
+            ZapTriage.Prompt(report),
+            "--output-format",
+            "json",
+            "--json-schema",
+            ZapTriage.Schema,
+            "--permission-mode",
+            "plan",
+            "--allowedTools",
+            "Read,Grep,Glob",
+            "--disallowedTools",
+            "Edit,Write,Bash,NotebookEdit",
+            "--permission-prompts",
+            "none",
+            "--no-session-persistence"
+        };
+        var reportDirectory = Path.GetDirectoryName(Path.GetFullPath(report))
+            ?? throw new InvalidOperationException($"ZAP report has no directory: {report}");
+        if (!IsInside(options.Value.RepoPath, reportDirectory))
+        {
+            arguments.Add("--add-dir");
+            arguments.Add(reportDirectory);
+        }
+
+        var stdoutPath = Path.Combine(Path.GetDirectoryName(logPath)!, "claude.json");
+        var exitCode = await ProcessRunner.RunAsync(
+            claude,
+            arguments,
+            options.Value.RepoPath,
+            logPath,
+            CancellationToken.None,
+            stdoutPath: stdoutPath);
+        var stdout = File.Exists(stdoutPath) ? await File.ReadAllTextAsync(stdoutPath) : "";
+        if (!ZapTriage.TryRead(stdout, out var findings, out var error))
+        {
+            var analysis = exitCode == 0
+                ? $"Claude did not return ZAP tickets: {error}"
+                : $"Claude triage exited with {exitCode}; deterministic sample triage was used.";
+            await File.AppendAllTextAsync(logPath, $"{analysis}\n");
+            if (exitCode != 0)
+            {
+                var fallbackId = $"FIX-{NextFixNumber():00}";
+                await WriteSpecAsync(logPath, fallbackId, ZapSpec(fallbackId, report, analysis));
+                return $"Created {fallbackId} from zap triage.";
+            }
+
+            throw new InvalidOperationException(analysis);
+        }
+
+        if (exitCode != 0)
+        {
+            await File.AppendAllTextAsync(
+                logPath,
+                $"Claude exited with {exitCode} and still returned findings. Using those findings.\n");
+        }
+
+        var number = NextFixNumber();
+        var ids = new List<string>();
+        var problems = new List<string>();
+        foreach (var finding in findings)
+        {
+            var decision = !finding.HasDecision ? "undecided" : finding.Fix ? "fix" : "reject";
+            await File.AppendAllTextAsync(
+                logPath,
+                $"Finding \"{finding.Alert}\": {decision}. {finding.Reason}\n");
+            if (!finding.TryValidate(out var problem))
+            {
+                problems.Add($"{finding.Alert}: {problem}");
+                await File.AppendAllTextAsync(logPath, $"Skipped incomplete ticket: {problem}\n");
+                continue;
+            }
+
+            if (!finding.Fix)
+            {
+                continue;
+            }
+
+            var id = $"FIX-{number:00}";
+            number++;
+            await WriteSpecAsync(logPath, id, ZapTriage.Render(id, report, finding));
+            ids.Add(id);
+        }
+
+        if (problems.Count > 0)
+        {
+            var written = ids.Count == 0 ? "Wrote no tickets" : $"Wrote {string.Join(", ", ids)}";
+            throw new InvalidOperationException(
+                $"{written}; Claude left incomplete fix tickets: {string.Join("; ", problems)}");
+        }
+
+        if (findings.Count == 0)
+        {
+            return "Claude returned no ZAP findings.";
+        }
+
+        return ids.Count == 0
+            ? "Claude rejected every ZAP finding."
+            : $"Created {string.Join(", ", ids)} from zap triage.";
+    }
+
+    private async Task<string> WriteSemgrepHandoverAsync(string logPath, string report)
+    {
         var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
         var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
         if (claude is not null)
         {
             await File.AppendAllTextAsync(logPath, "Claude is reading the report.\n");
             var prompt =
-                $"Read and triage the {kind} JSON report at {report}. " +
+                $"Read and triage the semgrep JSON report at {report}. " +
                 "Classify real findings and false alarms with reasons and priorities. " +
                 "Do not modify any file; the Workbench will write the handover spec.";
             var exitCode = await ProcessRunner.RunAsync(
@@ -155,12 +269,39 @@ public sealed class ScanManager(
             await File.AppendAllTextAsync(logPath, $"{analysis}\n");
         }
 
-        var content = kind == "zap"
-            ? ZapSpec(id, report, analysis)
-            : SemgrepSpec(id, report, analysis);
+        var id = $"FIX-{NextFixNumber():00}";
+        await WriteSpecAsync(logPath, id, SemgrepSpec(id, report, analysis));
+        return $"Created {id} from semgrep triage.";
+    }
+
+    private async Task WriteSpecAsync(string logPath, string id, string content)
+    {
+        var outputPath = Path.Combine(ChangeSpecsDirectory(), $"{id}.md");
         await File.WriteAllTextAsync(outputPath, content);
         await File.AppendAllTextAsync(logPath, $"Wrote {outputPath}\n");
-        return id;
+    }
+
+    private string ChangeSpecsDirectory()
+    {
+        var changeSpecs = Path.Combine(options.Value.RepoPath, "change-specs");
+        Directory.CreateDirectory(changeSpecs);
+        return changeSpecs;
+    }
+
+    private int NextFixNumber()
+    {
+        return Directory.EnumerateFiles(ChangeSpecsDirectory(), "FIX-*.md")
+            .Select(path => Path.GetFileNameWithoutExtension(path))
+            .Select(name => int.TryParse(name.AsSpan(4), out var value) ? value : 0)
+            .DefaultIfEmpty()
+            .Max() + 1;
+    }
+
+    private static bool IsInside(string parent, string child)
+    {
+        var parentFull = Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var childFull = Path.GetFullPath(child).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return childFull.StartsWith(parentFull, StringComparison.OrdinalIgnoreCase);
     }
 
     public RunState? Get(string id)
@@ -311,9 +452,17 @@ public sealed class ScanManager(
 
             ZAP baseline report: `{report}`
 
+            ## Finding
+
+            Content Security Policy (CSP) Header Not Set. The game response has no Content-Security-Policy header.
+
+            ## Evidence
+
+            ZAP alert plugin 10038 in `{report}`. The sample cache-control alert on `/health` is rejected because that response is a public health endpoint with no user data.
+
             ## Triage
 
-            Real finding, medium priority. The game response lacks a Content-Security-Policy header. The sample cache-control alert is rejected because the affected response is a public health endpoint with no user data.
+            Prepared sample ticket, used only when Claude does not return a decision. The game response lacks a Content-Security-Policy header.
 
             Claude read-only triage summary:
 

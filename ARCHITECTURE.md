@@ -45,7 +45,7 @@ This repo does not reference Roulette as a project. It starts Roulette processes
 | `ServiceManager` | Catalog filtering, process lifetime, health and service logs |
 | `RunManager` | Serialized build/test runs and durable run results |
 | `MergeRequestManager` | Worktrees, Claude actions, pipeline, diff and merge/reject |
-| `ScanManager` | Semgrep/ZAP execution, report fallback, and FIX handover specs written into the Roulette `change-specs/` folder |
+| `ScanManager` | Semgrep/ZAP execution, report fallback, and FIX handover specs written into the Roulette `change-specs/` folder. ZAP triage writes one spec per finding Claude chooses to fix. |
 | `WorkflowManager` | Loads and selects strict/lean approval policy |
 | `SpecManager` | Lists open Roulette specs and commits `change-specs/status.json` on Roulette `main` when a spec is approved or marked done |
 

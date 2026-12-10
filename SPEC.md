@@ -83,12 +83,20 @@ The Workbench implements the base behavior plus all eleven WB changes:
   its stored run log. Semgrep and ZAP scans save JSON reports and fall back to
   completed reports under `samples/` when the external tool cannot produce one.
 - Scan triage invokes Claude with a visible read-only profile when available.
-  The Workbench, not Claude, writes the resulting `FIX-nn.md` handover spec into
-  the Roulette repo’s `change-specs/`. Development lists that folder, not the
-  workbench’s own `WB-*` and `FIX-*` tickets (FIX-04). Done tickets stay in
-  the folder and drop off the Development list (WB-13). A triage click starts
-  one run of that kind and streams its log in the same card as build and scans.
-  The new ticket appears when the run finishes (FIX-06).
+  The Workbench, not Claude, writes `FIX-nn.md` into the Roulette repo’s
+  `change-specs/`. Development lists that folder, not the workbench’s own
+  `WB-*` and `FIX-*` tickets (FIX-04). Done tickets stay in the folder and
+  drop off the Development list (WB-13). A triage click starts one run of that
+  kind and streams its log in the same card as build and scans. New tickets
+  appear when the run finishes (FIX-06).
+- ZAP triage asks Claude to read the latest report and the Roulette code and
+  to accept or reject each finding with a reason (WB-14). The Workbench writes
+  one `FIX-nn.md` per finding Claude wants fixed. The ticket text is Claude’s:
+  what is wrong, the evidence, the change, and acceptance criteria that name
+  a regression test. Rejected findings stay in the run log. Semgrep triage
+  still writes one prepared handover spec and includes Claude’s summary. If
+  the Claude CLI is missing or exits without a decision, ZAP triage writes
+  that prepared sample spec instead.
 - Implement creates `mr/<id>` and a sibling worktree, copies the spec to
   `changes/<id>.md`, invokes Claude with the worktree implementation profile,
   commits, and runs build, test, Semgrep, and read-only review in sequence.
