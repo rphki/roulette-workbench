@@ -166,7 +166,47 @@
       padding: 14px 16px;
       border-bottom: 1px solid var(--line);
     }
-    dialog.viewer pre { max-height: calc(100vh - 160px); margin: 0; }
+    dialog.viewer pre,
+    dialog.viewer .markdown { max-height: calc(100vh - 160px); margin: 0; overflow: auto; }
+    dialog.viewer .markdown {
+      padding: 16px 18px 22px;
+      font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
+    }
+    dialog.viewer .markdown h1,
+    dialog.viewer .markdown h2,
+    dialog.viewer .markdown h3,
+    dialog.viewer .markdown h4 {
+      margin: 1.15em 0 .4em;
+      color: var(--text);
+      font-size: 16px;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    dialog.viewer .markdown h1 { font-size: 20px; }
+    dialog.viewer .markdown h1:first-child,
+    dialog.viewer .markdown h2:first-child { margin-top: 0; }
+    dialog.viewer .markdown p { margin: .55em 0; }
+    dialog.viewer .markdown ul,
+    dialog.viewer .markdown ol { margin: .35em 0 .8em; padding-left: 1.3em; }
+    dialog.viewer .markdown li { margin: .2em 0; }
+    dialog.viewer .markdown a { color: var(--blue); }
+    dialog.viewer .markdown code {
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: #071014;
+    }
+    dialog.viewer .markdown pre { max-height: none; margin: .6em 0; }
+    dialog.viewer .markdown pre code { padding: 0; background: none; }
+    dialog.viewer .markdown table { width: 100%; margin: .6em 0 1em; border-collapse: collapse; }
+    dialog.viewer .markdown th,
+    dialog.viewer .markdown td {
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    dialog.viewer .markdown th { color: var(--muted); font-size: 12px; }
     #toast {
       position: fixed;
       right: 20px;
@@ -242,6 +282,7 @@
       <button onclick="document.getElementById('viewer').close()">Close</button>
     </div>
     <pre id="viewer-body"></pre>
+    <div id="viewer-markdown" class="markdown hidden"></div>
   </dialog>
   <div id="toast" class="hidden"></div>
 
@@ -551,16 +592,138 @@
       } catch (error) { toast(error.message, true); }
     }
 
-    function openViewer(title, body) {
+    function safeHref(url) {
+      const value = String(url ?? '').trim();
+      if (value === '' || /[\s<>"']/.test(value) || value.startsWith('//')) return null;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return /^(https?:|mailto:)/i.test(value) ? value : null;
+      return value;
+    }
+
+    function renderInline(text) {
+      const pattern = /(`[^`\n]+`)|(\*\*(\S(?:.*?\S)?)\*\*)|(\*(\S(?:.*?\S)?)\*)|(\[([^\]]+)\]\(([^)\s]+)\))/g;
+      let html = '';
+      let last = 0;
+      for (const match of text.matchAll(pattern)) {
+        html += escapeHtml(text.slice(last, match.index));
+        if (match[1]) html += `<code>${escapeHtml(match[1].slice(1, -1))}</code>`;
+        else if (match[3]) html += `<strong>${renderInline(match[3])}</strong>`;
+        else if (match[5]) html += `<em>${renderInline(match[5])}</em>`;
+        else {
+          const href = safeHref(match[8]);
+          html += href
+            ? `<a href="${escapeHtml(href)}" rel="noreferrer">${renderInline(match[7])}</a>`
+            : escapeHtml(match[0]);
+        }
+        last = match.index + match[0].length;
+      }
+      return html + escapeHtml(text.slice(last));
+    }
+
+    function splitTableRow(line) {
+      let text = line.trim();
+      if (text.startsWith('|')) text = text.slice(1);
+      if (text.endsWith('|')) text = text.slice(0, -1);
+      return text.split('|');
+    }
+
+    function isTableStart(lines, index) {
+      if (!lines[index].includes('|') || index + 1 >= lines.length) return false;
+      const cells = splitTableRow(lines[index + 1]);
+      return cells.length > 1 && cells.every(cell => /^:?-{3,}:?$/.test(cell.trim()));
+    }
+
+    function renderList(lines, start) {
+      const first = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(lines[start]);
+      const ordered = /^\d+\.$/.test(first[2]);
+      const items = [];
+      let index = start;
+      while (index < lines.length) {
+        const mark = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(lines[index]);
+        if (!mark || mark[1].length > 1 || /^\d+\.$/.test(mark[2]) !== ordered) break;
+        const parts = [mark[3]];
+        index += 1;
+        while (index < lines.length && /^\s{2,}\S/.test(lines[index]) && !/^(\s*)([-*]|\d+\.)\s+/.test(lines[index])) {
+          parts.push(lines[index].trim());
+          index += 1;
+        }
+        items.push(`<li>${renderInline(parts.join(' '))}</li>`);
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      return { html: `<${tag}>${items.join('')}</${tag}>`, next: index };
+    }
+
+    function renderSpecMarkdown(source) {
+      const lines = String(source ?? '').replaceAll('\r\n', '\n').split('\n');
+      const blocks = [];
+      let index = 0;
+      while (index < lines.length) {
+        const line = lines[index];
+        if (line.trim() === '') {
+          index += 1;
+          continue;
+        }
+        if (line.trimStart().startsWith('```')) {
+          const code = [];
+          index += 1;
+          while (index < lines.length && !lines[index].trimStart().startsWith('```')) code.push(lines[index++]);
+          if (index < lines.length) index += 1;
+          blocks.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
+          continue;
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+        if (heading) {
+          const level = heading[1].length;
+          blocks.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+          index += 1;
+          continue;
+        }
+        if (isTableStart(lines, index)) {
+          const header = splitTableRow(lines[index]);
+          index += 2;
+          const rows = [];
+          while (index < lines.length && lines[index].trim().startsWith('|')) rows.push(splitTableRow(lines[index++]));
+          const head = header.map(cell => `<th>${renderInline(cell.trim())}</th>`).join('');
+          const body = rows.map(row => `<tr>${row.map(cell => `<td>${renderInline(cell.trim())}</td>`).join('')}</tr>`).join('');
+          blocks.push(`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`);
+          continue;
+        }
+        if (/^(\s*)([-*]|\d+\.)\s+/.test(line)) {
+          const list = renderList(lines, index);
+          blocks.push(list.html);
+          index = list.next;
+          continue;
+        }
+        const paragraph = [];
+        while (
+          index < lines.length
+          && lines[index].trim() !== ''
+          && !lines[index].trimStart().startsWith('```')
+          && !/^(#{1,6})\s+/.test(lines[index])
+          && !/^(\s*)([-*]|\d+\.)\s+/.test(lines[index])
+          && !isTableStart(lines, index)) {
+          paragraph.push(lines[index]);
+          index += 1;
+        }
+        blocks.push(`<p>${renderInline(paragraph.join(' '))}</p>`);
+      }
+      return blocks.join('');
+    }
+
+    function openViewer(title, body, asMarkdown = false) {
       document.getElementById('viewer-title').textContent = title;
-      document.getElementById('viewer-body').textContent = body;
+      const plain = document.getElementById('viewer-body');
+      const markdown = document.getElementById('viewer-markdown');
+      plain.classList.toggle('hidden', asMarkdown);
+      markdown.classList.toggle('hidden', !asMarkdown);
+      if (asMarkdown) markdown.innerHTML = renderSpecMarkdown(body);
+      else plain.textContent = body;
       document.getElementById('viewer').showModal();
     }
 
     async function openSpec(id) {
       try {
         const spec = await request(`/api/specs/${id}`);
-        openViewer(spec.title, spec.content);
+        openViewer(spec.title, spec.content, true);
       } catch (error) { toast(error.message, true); }
     }
 
