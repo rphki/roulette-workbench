@@ -113,7 +113,44 @@ public sealed class ScanManager(
             : await WriteSemgrepHandoverAsync(logPath, report);
     }
 
-    private async Task<string> WriteZapHandoverAsync(string logPath, string report)
+    private Task<string> WriteZapHandoverAsync(string logPath, string report)
+    {
+        return WriteDecisionHandoverAsync(
+            logPath,
+            report,
+            "zap",
+            "ZAP",
+            ZapTriage.Prompt(report),
+            ZapTriage.Schema,
+            ZapTriage.FindingField,
+            "ZAP baseline report",
+            ZapSpec);
+    }
+
+    private Task<string> WriteSemgrepHandoverAsync(string logPath, string report)
+    {
+        return WriteDecisionHandoverAsync(
+            logPath,
+            report,
+            "semgrep",
+            "Semgrep",
+            SemgrepTriage.Prompt(report),
+            SemgrepTriage.Schema,
+            SemgrepTriage.FindingField,
+            "Semgrep report",
+            SemgrepSpec);
+    }
+
+    private async Task<string> WriteDecisionHandoverAsync(
+        string logPath,
+        string report,
+        string kind,
+        string display,
+        string prompt,
+        string schema,
+        string findingField,
+        string sourceLabel,
+        Func<string, string, string, string> fallbackSpec)
     {
         var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
         if (claude is null)
@@ -121,21 +158,21 @@ public sealed class ScanManager(
             var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
             await File.AppendAllTextAsync(logPath, $"{analysis}\n");
             var fallbackId = $"FIX-{NextFixNumber():00}";
-            await WriteSpecAsync(logPath, fallbackId, ZapSpec(fallbackId, report, analysis));
-            return $"Created {fallbackId} from zap triage.";
+            await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, report, analysis));
+            return $"Created {fallbackId} from {kind} triage.";
         }
 
         await File.AppendAllTextAsync(
             logPath,
-            $"Claude is reading the ZAP report and the Roulette code in {options.Value.RepoPath}.\n");
+            $"Claude is reading the {display} report and the Roulette code in {options.Value.RepoPath}.\n");
         var arguments = new List<string>
         {
             "-p",
-            ZapTriage.Prompt(report),
+            prompt,
             "--output-format",
             "json",
             "--json-schema",
-            ZapTriage.Schema,
+            schema,
             "--permission-mode",
             "plan",
             "--allowedTools",
@@ -147,7 +184,7 @@ public sealed class ScanManager(
             "--no-session-persistence"
         };
         var reportDirectory = Path.GetDirectoryName(Path.GetFullPath(report))
-            ?? throw new InvalidOperationException($"ZAP report has no directory: {report}");
+            ?? throw new InvalidOperationException($"{display} report has no directory: {report}");
         if (!IsInside(options.Value.RepoPath, reportDirectory))
         {
             arguments.Add("--add-dir");
@@ -163,17 +200,17 @@ public sealed class ScanManager(
             CancellationToken.None,
             stdoutPath: stdoutPath);
         var stdout = File.Exists(stdoutPath) ? await File.ReadAllTextAsync(stdoutPath) : "";
-        if (!ZapTriage.TryRead(stdout, out var findings, out var error))
+        if (!FindingTriage.TryRead(stdout, findingField, out var findings, out var error))
         {
             var analysis = exitCode == 0
-                ? $"Claude did not return ZAP tickets: {error}"
+                ? $"Claude did not return {display} tickets: {error}"
                 : $"Claude triage exited with {exitCode}; deterministic sample triage was used.";
             await File.AppendAllTextAsync(logPath, $"{analysis}\n");
             if (exitCode != 0)
             {
                 var fallbackId = $"FIX-{NextFixNumber():00}";
-                await WriteSpecAsync(logPath, fallbackId, ZapSpec(fallbackId, report, analysis));
-                return $"Created {fallbackId} from zap triage.";
+                await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, report, analysis));
+                return $"Created {fallbackId} from {kind} triage.";
             }
 
             throw new InvalidOperationException(analysis);
@@ -194,10 +231,10 @@ public sealed class ScanManager(
             var decision = !finding.HasDecision ? "undecided" : finding.Fix ? "fix" : "reject";
             await File.AppendAllTextAsync(
                 logPath,
-                $"Finding \"{finding.Alert}\": {decision}. {finding.Reason}\n");
-            if (!finding.TryValidate(out var problem))
+                $"Finding \"{finding.Name}\": {decision}. {finding.Reason}\n");
+            if (!finding.TryValidate(findingField, out var problem))
             {
-                problems.Add($"{finding.Alert}: {problem}");
+                problems.Add($"{finding.Name}: {problem}");
                 await File.AppendAllTextAsync(logPath, $"Skipped incomplete ticket: {problem}\n");
                 continue;
             }
@@ -209,7 +246,7 @@ public sealed class ScanManager(
 
             var id = $"FIX-{number:00}";
             number++;
-            await WriteSpecAsync(logPath, id, ZapTriage.Render(id, report, finding));
+            await WriteSpecAsync(logPath, id, FindingTriage.Render(id, sourceLabel, report, finding));
             ids.Add(id);
         }
 
@@ -222,56 +259,12 @@ public sealed class ScanManager(
 
         if (findings.Count == 0)
         {
-            return "Claude returned no ZAP findings.";
+            return $"Claude returned no {display} findings.";
         }
 
         return ids.Count == 0
-            ? "Claude rejected every ZAP finding."
-            : $"Created {string.Join(", ", ids)} from zap triage.";
-    }
-
-    private async Task<string> WriteSemgrepHandoverAsync(string logPath, string report)
-    {
-        var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
-        var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
-        if (claude is not null)
-        {
-            await File.AppendAllTextAsync(logPath, "Claude is reading the report.\n");
-            var prompt =
-                $"Read and triage the semgrep JSON report at {report}. " +
-                "Classify real findings and false alarms with reasons and priorities. " +
-                "Do not modify any file; the Workbench will write the handover spec.";
-            var exitCode = await ProcessRunner.RunAsync(
-                claude,
-                [
-                    "-p",
-                    prompt,
-                    "--permission-mode",
-                    "plan",
-                    "--allowedTools",
-                    "Read,Grep,Glob"
-                ],
-                rootPath,
-                logPath,
-                CancellationToken.None);
-            if (exitCode == 0)
-            {
-                analysis = await File.ReadAllTextAsync(logPath);
-            }
-            else
-            {
-                analysis = $"Claude triage exited with {exitCode}; deterministic sample triage was used.";
-                await File.AppendAllTextAsync(logPath, $"{analysis}\n");
-            }
-        }
-        else
-        {
-            await File.AppendAllTextAsync(logPath, $"{analysis}\n");
-        }
-
-        var id = $"FIX-{NextFixNumber():00}";
-        await WriteSpecAsync(logPath, id, SemgrepSpec(id, report, analysis));
-        return $"Created {id} from semgrep triage.";
+            ? $"Claude rejected every {display} finding."
+            : $"Created {string.Join(", ", ids)} from {kind} triage.";
     }
 
     private async Task WriteSpecAsync(string logPath, string id, string content)
@@ -423,9 +416,17 @@ public sealed class ScanManager(
 
             Semgrep report: `{report}`
 
+            ## Finding
+
+            csharp.lang.security.audit.unvalidated-redirect. A redirect target derived from request data can permit an external redirect.
+
+            ## Evidence
+
+            Semgrep result in `{report}` at `src/Game.Api/Program.cs`. The informational test-password finding is rejected because it concerns a test fixture and contains no executable secret.
+
             ## Triage
 
-            Real finding, medium priority. A redirect target derived from request data can permit an external redirect. Reject absolute or protocol-relative destinations. Other informational findings in the sample are rejected because they concern test fixtures and contain no executable secret.
+            Prepared sample ticket, used only when Claude does not return a decision. Reject absolute or protocol-relative destinations.
 
             Claude read-only triage summary:
 

@@ -89,14 +89,13 @@ The Workbench implements the base behavior plus all eleven WB changes:
   drop off the Development list (WB-13). A triage click starts one run of that
   kind and streams its log in the same card as build and scans. New tickets
   appear when the run finishes (FIX-06).
-- ZAP triage asks Claude to read the latest report and the Roulette code and
-  to accept or reject each finding with a reason (WB-14). The Workbench writes
-  one `FIX-nn.md` per finding Claude wants fixed. The ticket text is Claude’s:
-  what is wrong, the evidence, the change, and acceptance criteria that name
-  a regression test. Rejected findings stay in the run log. Semgrep triage
-  still writes one prepared handover spec and includes Claude’s summary. If
-  the Claude CLI is missing or exits without a decision, ZAP triage writes
-  that prepared sample spec instead.
+- ZAP triage (WB-14) and Semgrep triage (WB-17) ask Claude to read the latest
+  report and the Roulette code and to accept or reject each finding with a
+  reason. The Workbench writes one `FIX-nn.md` per finding Claude wants fixed.
+  The ticket text is Claude’s: what is wrong, the evidence, the change, and
+  acceptance criteria that name a regression test. Rejected findings stay in
+  the run log. If the Claude CLI is missing or exits without a decision, that
+  triage writes its prepared sample spec instead.
 - Implement creates `mr/<id>` and a sibling worktree, commits the original
   `change-specs/<id>.md` on that branch, invokes Claude with the worktree
   implementation profile, and runs build, test, Semgrep, and read-only review
