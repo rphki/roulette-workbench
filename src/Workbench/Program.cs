@@ -211,8 +211,12 @@ app.MapGet("/api/mrs/{id}", async (string id, MergeRequestManager manager) =>
         return Results.NotFound();
     }
 });
-app.MapPost("/api/mrs/{id}/review", async (string id, MergeRequestManager manager) =>
-    ToActionResult(await manager.ReviewAsync(id)));
+app.MapPost("/api/mrs/{id}/checks", async (string id, MergeRequestManager manager) =>
+    ToActionResult(await manager.RunChecksAsync(id)));
+app.MapPost("/api/mrs/{id}/fix-ticket", async (string id, MergeRequestManager manager) =>
+    ToActionResult(await manager.WriteFixTicketAsync(id)));
+app.MapPost("/api/mrs/{id}/implement-fix", async (string id, MergeRequestManager manager) =>
+    ToActionResult(await manager.ImplementFixAsync(id)));
 app.MapPost("/api/mrs/{id}/update", async (string id, MergeRequestManager manager) =>
     ToActionResult(await manager.UpdateFromMainAsync(id)));
 app.MapPost("/api/mrs/{id}/approve", async (string id, MergeRequestManager manager) =>

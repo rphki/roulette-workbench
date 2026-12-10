@@ -70,13 +70,11 @@ public sealed class MergeRequestState
     public string? ImplementationNote { get; set; }
     public string? Review { get; set; }
     public string? UpdateNote { get; set; }
-    public List<PipelineStep> Pipeline { get; init; } =
-    [
-        new() { Name = "build" },
-        new() { Name = "test" },
-        new() { Name = "semgrep" },
-        new() { Name = "review" }
-    ];
+    public string? FailedLog { get; set; }
+    public string? PendingFixId { get; set; }
+    public string? FixSpec { get; set; }
+    public List<string> FixIds { get; init; } = [];
+    public List<PipelineStep> Pipeline { get; set; } = [];
 
     [JsonIgnore]
     public bool CanAct =>
@@ -87,8 +85,22 @@ public sealed class MergeRequestState
     public bool CanApprove =>
         CanAct &&
         Status == "ready" &&
+        PendingFixId is null &&
         Pipeline.Count > 0 &&
         Pipeline.All(step => step.Status == "passed");
+
+    [JsonIgnore]
+    public bool CanWriteFixTicket =>
+        CanAct &&
+        Status == "failed" &&
+        PendingFixId is null &&
+        Pipeline.Any(step => step.Status == "failed");
+
+    [JsonIgnore]
+    public bool CanImplementFix =>
+        CanAct &&
+        Status == "fix-ticket" &&
+        PendingFixId is not null;
 }
 
 public sealed record MergeRequestView(
@@ -99,9 +111,14 @@ public sealed record MergeRequestView(
     string? ImplementationNote,
     string? Review,
     string? UpdateNote,
+    string? FailedLog,
+    string? PendingFixId,
+    string? FixSpec,
     IReadOnlyList<PipelineStep> Pipeline,
     bool CanAct,
     bool CanApprove,
+    bool CanWriteFixTicket,
+    bool CanImplementFix,
     string Diff);
 
 public sealed class WorkflowFile
@@ -112,8 +129,7 @@ public sealed class WorkflowFile
 
 public sealed record WorkflowVariant(
     string Label,
-    bool ApproveSpecBeforeImplementation,
-    bool ApproveBeforeMerge);
+    bool ApproveSpecBeforeImplementation);
 
 public sealed record SpecView(
     string Id,

@@ -98,22 +98,31 @@ The Workbench implements the base behavior plus all eleven WB changes:
   triage writes its prepared sample spec instead.
 - Implement creates `mr/<id>` and a sibling worktree, commits the original
   `change-specs/<id>.md` on that branch, invokes Claude with the worktree
-  implementation profile, and runs build, test, Semgrep, and read-only review
-  in sequence (WB-16). The trash icon deletes an open ticket. An untracked
+  implementation profile, and runs the checks (WB-16, WB-18). If Claude fails,
+  the merge request is failed and nothing is committed.
+- The checks come from the Roulette repo (WB-18). The pipeline asks
+  `bash ci/check.sh steps` for its steps and runs `bash ci/check.sh <step>` for
+  each, in order, in the worktree. Exit code 0 is green. The first red step
+  blocks the rest. A missing `ci/check.sh` or tool is red. “Run checks” runs
+  them again. On a red step, “Fix ticket” lets Claude read the log and write
+  `change-specs/FIX-nn.md` into the branch; “Implement fix” implements it in
+  the same worktree, commits, and runs the checks again. Approval marks those
+  fix tickets done too. The trash icon deletes an open ticket. An untracked
   ticket goes away without a commit. Reject puts that untracked spec back.
 - Merge requests show their diff and pipeline. They support parallel worktrees,
-  explicit review, update from main with Claude conflict resolution, rejection,
+  run checks again, fix tickets, update from main with Claude conflict resolution, rejection,
   and `--no-ff` approval. Approval is disabled unless every pipeline step passed
-  and the worktree still exists. Review, update, and reject are disabled when
+  and the worktree still exists. Checks, fix, update, and reject are disabled when
   the worktree is gone. Only a merge that leaves unmerged files is a conflict.
   Approve and reject drop the row (FIX-05).
 - `workflow.json` supplies `lean` and `strict` variants. Strict pauses for spec
-  approval before implementation; both variants pause for merge approval.
+  approval before implementation. Merge always needs a person: the variants
+  set only the spec approval, and no setting turns off merge approval.
   Workflow approvals are stored only under ignored `runtime/`.
 
-The Claude CLI is resolved first at `/Users/me/.local/bin/claude`, then from
-`PATH`. Implement has a documented spec-only fallback if Claude fails. Review
-uses a read-only permission mode and a before/after Git status guard.
+The Claude CLI is resolved from `PATH`, then at `~/.local/bin/claude`. The
+review step is `ci/review.sh` in the Roulette repo. The pipeline fails a step
+that changes files in the worktree.
 
 ZAP runs the stable container against `http://host.docker.internal:5101`.
 Game.Api must already be running for a real baseline scan.

@@ -152,7 +152,7 @@ public sealed class ScanManager(
         string sourceLabel,
         Func<string, string, string, string> fallbackSpec)
     {
-        var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
+        var claude = ProcessRunner.FindExecutable("claude", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude"));
         if (claude is null)
         {
             var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";

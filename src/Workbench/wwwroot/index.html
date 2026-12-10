@@ -77,6 +77,7 @@
     h2 { margin: 26px 0 12px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
     h3 { margin: 0; font-size: 15px; }
     .meta { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+    .muted { color: var(--muted); font-size: 12px; }
     .activity { font-size: 12px; margin: 6px 0 10px; }
     .activity .when { color: var(--muted); }
     .status { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
@@ -84,6 +85,7 @@
     .healthy .dot, .passed .dot, .succeeded .dot, .ready .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
     .running .dot, .pipeline .dot, .updating .dot, .implementing .dot { background: var(--blue); }
     .failed .dot, .conflict .dot { background: var(--red); }
+    .fix-ticket .dot, .blocked .dot { background: var(--amber); }
     .pending .dot, .blocked .dot, .starting .dot, .stopping .dot { background: var(--amber); }
     pre {
       white-space: pre-wrap;
@@ -263,6 +265,7 @@
         <button class="primary" onclick="startAction('build')">Build</button>
         <button class="primary" onclick="startAction('test')">Tests</button>
         <label>Workflow <select id="workflow" onchange="setWorkflow(this.value)"></select></label>
+        <span class="muted">Merge always needs a person.</span>
       </div>
 
       <div id="run-card" class="card hidden">
@@ -753,6 +756,8 @@
       const parts = [
         mr.implementationNote,
         mr.updateNote,
+        mr.fixSpec ? `Fix ticket ${mr.pendingFixId}\n${mr.fixSpec}` : '',
+        mr.failedLog ? `Red step, end of the log\n${mr.failedLog}` : '',
         mr.review ? `Review\n${mr.review}` : '',
         `Diff against main\n${mr.diff || 'No diff yet.'}`
       ].filter(Boolean);
@@ -838,7 +843,8 @@
           <table class="sheet">
             <thead>
               <tr>
-                <th class="fit">Review</th>
+                <th class="fit">Checks</th>
+                <th class="fit">Fix</th>
                 <th class="fit">Update</th>
                 <th class="fit">Approve</th>
                 <th class="fit">Reject</th>
@@ -849,7 +855,10 @@
             <tbody>
               ${mergeRequests.map(mr => `
                 <tr>
-                  <td class="fit"><button onclick="mrAction('${mr.id}', 'review')" ${mr.canAct ? '' : 'disabled'}>Review</button></td>
+                  <td class="fit"><button onclick="mrAction('${mr.id}', 'checks')" ${mr.canAct && !mr.pendingFixId ? '' : 'disabled'}>Run checks</button></td>
+                  <td class="fit">${mr.pendingFixId
+                    ? `<button class="primary" onclick="mrAction('${mr.id}', 'implement-fix')" ${mr.canImplementFix ? '' : 'disabled'}>Implement fix</button>`
+                    : `<button onclick="mrAction('${mr.id}', 'fix-ticket')" ${mr.canWriteFixTicket ? '' : 'disabled'}>Fix ticket</button>`}</td>
                   <td class="fit"><button onclick="mrAction('${mr.id}', 'update')" ${mr.canAct ? '' : 'disabled'}>Update from main</button></td>
                   <td class="fit"><button class="primary" onclick="mrAction('${mr.id}', 'approve')" ${mr.canApprove ? '' : 'disabled'}>Approve</button></td>
                   <td class="fit"><button class="danger" onclick="mrAction('${mr.id}', 'reject')" ${mr.canAct ? '' : 'disabled'}>Reject</button></td>

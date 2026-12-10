@@ -3,13 +3,11 @@
   "variants": {
     "strict": {
       "label": "Strict \u00B7 approve spec and merge",
-      "approveSpecBeforeImplementation": true,
-      "approveBeforeMerge": true
+      "approveSpecBeforeImplementation": true
     },
     "lean": {
       "label": "Lean \u00B7 approve merge only",
-      "approveSpecBeforeImplementation": false,
-      "approveBeforeMerge": true
+      "approveSpecBeforeImplementation": false
     }
   }
 }

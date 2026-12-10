@@ -6,8 +6,9 @@ Behavior and acceptance are in `SPEC.md`. Layout is in `ARCHITECTURE.md`.
 
 ## Prerequisites
 
-.NET 10 SDK, same pin as Roulette, and Git. Claude Code is used when available
-at `/Users/me/.local/bin/claude` or on `PATH`. Semgrep and Docker/ZAP are
+.NET 10 SDK, same pin as Roulette, and Git. Claude Code is used from `PATH`
+or `~/.local/bin/claude`. The merge-request checks need `ci/check.sh` in the
+Roulette repo, plus `jq` for its Claude review step. Semgrep and Docker/ZAP are
 optional because completed sample reports are bundled for local flow testing.
 Set `Roulette:RepoPath` in `appsettings.json` to the Roulette repo path.
 

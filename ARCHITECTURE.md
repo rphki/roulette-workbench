@@ -68,13 +68,15 @@ runtime/
 Implementation creates `mr/<id>` from `main` and a worktree under the configured
 sibling directory. Claude runs with that directory as its working directory.
 The original `change-specs/<id>.md` and the implementation are committed on the branch before the sequential
-build → test → Semgrep → review pipeline. Review and triage use Claude's plan
-permission mode; review additionally compares Git status before and after.
+pipeline. Its steps come from `ci/check.sh steps` in the Roulette worktree, and each step is
+`bash ci/check.sh <step>` (WB-18). A step that changes the worktree's Git status fails.
+Fix tickets are written by Claude into the branch's `change-specs/` and implemented in the
+same worktree. Workbench commits use `--no-verify`, because the pipeline runs every check after them.
 
 Update merges `main` into the branch. Only a merge that leaves unmerged files is
 handed to Claude in the same worktree. A missing worktree or any other failure
 before a conflict is a failed update, not a conflict (FIX-05). The pipeline is
 reset and rerun after a successful update. Approval is accepted only when all
-four steps passed and the worktree still exists, and merges with `--no-ff` in
+steps passed, no fix ticket is open, and the worktree still exists, and merges with `--no-ff` in
 the main checkout. Approve and Reject then remove the worktree, the branch, and
 the runtime record, so the row leaves the list.

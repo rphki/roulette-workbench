@@ -91,9 +91,14 @@ public sealed class MergeRequestManager
             state.ImplementationNote,
             state.Review,
             state.UpdateNote,
+            state.FailedLog,
+            state.PendingFixId,
+            state.FixSpec,
             state.Pipeline,
             state.CanAct,
             state.CanApprove,
+            state.CanWriteFixTicket,
+            state.CanImplementFix,
             await GetDiffAsync(state));
     }
 
@@ -108,17 +113,36 @@ public sealed class MergeRequestManager
         return views;
     }
 
-    public async Task<(bool Started, string Message)> ReviewAsync(string id)
+    public Task<(bool Started, string Message)> RunChecksAsync(string id) =>
+        StartAsync(id, "Checks started.", state => state.PendingFixId is null
+            ? null
+            : "Implement or reject the fix ticket first.", RunPipelineAsync);
+
+    public Task<(bool Started, string Message)> WriteFixTicketAsync(string id) =>
+        StartAsync(id, "Claude is writing the fix ticket.", state => state.CanWriteFixTicket
+            ? null
+            : "A fix ticket needs a red step and no open fix ticket.", WriteFixTicketCoreAsync);
+
+    public Task<(bool Started, string Message)> ImplementFixAsync(string id) =>
+        StartAsync(id, "Claude is implementing the fix.", state => state.CanImplementFix
+            ? null
+            : "There is no fix ticket to implement.", ImplementFixCoreAsync);
+
+    private async Task<(bool Started, string Message)> StartAsync(
+        string id,
+        string startedMessage,
+        Func<MergeRequestState, string?> refuse,
+        Func<MergeRequestState, Task> work)
     {
         if (!states.TryGetValue(id, out var state))
         {
             return (false, "Merge request not found.");
         }
 
-        var closed = ClosedReason(state);
-        if (closed is not null)
+        var reason = ClosedReason(state) ?? refuse(state);
+        if (reason is not null)
         {
-            return (false, closed);
+            return (false, reason);
         }
 
         if (!busy.TryAdd(id, 0))
@@ -130,9 +154,13 @@ public sealed class MergeRequestManager
         {
             try
             {
-                var step = state.Pipeline.Single(item => item.Name == "review");
-                await ReviewCoreAsync(state, step);
-                state.Status = state.Pipeline.All(item => item.Status == "passed") ? "ready" : "failed";
+                await work(state);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Action failed for {MergeRequestId}", state.Id);
+                state.Status = "failed";
+                state.UpdateNote = exception.Message;
                 await SaveAsync(state);
             }
             finally
@@ -140,7 +168,8 @@ public sealed class MergeRequestManager
                 busy.TryRemove(id, out _);
             }
         });
-        return (true, "Review started.");
+        await Task.CompletedTask;
+        return (true, startedMessage);
     }
 
     public async Task<(bool Started, string Message)> UpdateFromMainAsync(string id)
@@ -205,6 +234,11 @@ public sealed class MergeRequestManager
 
             await CleanupAsync(state, deleteBranch: true);
             var marked = await specs.MarkDoneAsync(state.Id);
+            foreach (var fixId in state.FixIds)
+            {
+                await specs.MarkDoneAsync(fixId);
+            }
+
             Forget(state.Id);
             return marked.Committed
                 ? (true, "Merged into main and removed the merge request.")
@@ -280,50 +314,19 @@ public sealed class MergeRequestManager
             File.Copy(state.SpecPath, Path.Combine(specDirectory, $"{state.Id}.md"), overwrite: true);
             await specs.RemoveUntrackedAsync(state.Id);
 
-            var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
-            if (claude is not null)
+            var claudeExit = await RunClaudeImplementAsync(state, $"change-specs/{state.Id}.md", setupLog);
+            if (claudeExit != 0)
             {
-                var prompt =
-                    $"Implement the change spec at change-specs/{state.Id}.md in this Roulette repository. " +
-                    "Follow AGENTS.md and existing architecture. Run focused tests. " +
-                    "You may only edit files inside this worktree. " +
-                    "Do not edit change-specs/status.json. The workbench marks the spec done on main when this merge request is approved.";
-                var claudeExit = await ProcessRunner.RunAsync(
-                    claude,
-                    [
-                        "-p",
-                        prompt,
-                        "--permission-mode",
-                        "acceptEdits",
-                        "--allowedTools",
-                        "Read,Edit,Write,Glob,Grep,Bash(dotnet:*),Bash(git status:*)"
-                    ],
-                    state.WorktreePath,
-                    setupLog,
-                    CancellationToken.None);
-                state.ImplementationNote = claudeExit == 0
-                    ? "Claude implementation completed."
-                    : $"Claude exited with {claudeExit}; committed the spec-only fallback.";
-            }
-            else
-            {
-                state.ImplementationNote =
-                    "Claude CLI was not found; committed the spec-only fallback so the MR flow remains testable.";
+                state.Status = "failed";
+                state.ImplementationNote = claudeExit == 127
+                    ? "Claude CLI was not found. Nothing was committed."
+                    : $"Claude exited with {claudeExit}. Nothing was committed. See implement.log.";
+                await SaveAsync(state);
+                return;
             }
 
-            await ProcessRunner.RunAsync(
-                "git",
-                ["add", "-A"],
-                state.WorktreePath,
-                setupLog,
-                CancellationToken.None);
-            var commitExit = await ProcessRunner.RunAsync(
-                "git",
-                ["commit", "-m", $"Implement {state.Id}"],
-                state.WorktreePath,
-                setupLog,
-                CancellationToken.None);
-            if (commitExit != 0)
+            state.ImplementationNote = "Claude implementation completed.";
+            if (!await CommitAsync(state, $"Implement {state.Id}", setupLog))
             {
                 state.Status = "failed";
                 state.ImplementationNote += " Git commit failed.";
@@ -331,8 +334,6 @@ public sealed class MergeRequestManager
                 return;
             }
 
-            state.Status = "pipeline";
-            await SaveAsync(state);
             await RunPipelineAsync(state);
         }
         catch (Exception exception)
@@ -350,114 +351,267 @@ public sealed class MergeRequestManager
 
     private async Task RunPipelineAsync(MergeRequestState state)
     {
+        state.Status = "pipeline";
+        state.Review = null;
+        state.FailedLog = null;
+        state.Pipeline = await ReadStepsAsync(state);
+        await SaveAsync(state);
+
         foreach (var step in state.Pipeline)
         {
+            if (step.Status == "failed")
+            {
+                break;
+            }
+
             step.Status = "running";
-            step.Detail = null;
             await SaveAsync(state);
+            var log = GetOperationLog(state, $"check-{step.Name}");
+            File.Delete(log);
+            var before = await GitTextAsync(state, ["status", "--porcelain"]);
+            var exitCode = await ProcessRunner.RunAsync(
+                "bash",
+                ["ci/check.sh", step.Name],
+                state.WorktreePath,
+                log,
+                CancellationToken.None);
+            var output = File.Exists(log) ? await File.ReadAllTextAsync(log) : string.Empty;
             if (step.Name == "review")
             {
-                await ReviewCoreAsync(state, step);
-            }
-            else if (step.Name == "semgrep")
-            {
-                await SemgrepCoreAsync(state, step);
-            }
-            else
-            {
-                var exitCode = await ProcessRunner.RunAsync(
-                    "dotnet",
-                    [step.Name],
-                    state.WorktreePath,
-                    GetOperationLog(state, $"pipeline-{step.Name}"),
-                    CancellationToken.None);
-                step.Status = exitCode == 0 ? "passed" : "failed";
-                step.Detail = exitCode == 0 ? $"{step.Name} passed." : $"{step.Name} exited with {exitCode}.";
+                state.Review = output;
             }
 
-            if (step.Status != "passed")
+            step.Status = exitCode == 0 ? "passed" : "failed";
+            step.Detail = exitCode == 0 ? $"{step.Name} passed." : $"ci/check.sh {step.Name} exited with {exitCode}.";
+            var after = await GitTextAsync(state, ["status", "--porcelain"]);
+            if (step.Status == "passed" && !string.Equals(before, after, StringComparison.Ordinal))
             {
-                foreach (var remaining in state.Pipeline.SkipWhile(item => item != step).Skip(1))
-                {
-                    remaining.Status = "blocked";
-                    remaining.Detail = $"Blocked by {step.Name}.";
-                }
+                step.Status = "failed";
+                step.Detail = $"{step.Name} changed files in the worktree.";
+            }
 
-                state.Status = "failed";
-                await SaveAsync(state);
-                return;
+            if (step.Status == "failed")
+            {
+                state.FailedLog = Tail(output, 60);
+                break;
             }
         }
 
-        state.Status = "ready";
+        foreach (var step in state.Pipeline.SkipWhile(item => item.Status != "failed").Skip(1))
+        {
+            step.Status = "blocked";
+            step.Detail = "Blocked by a red step.";
+        }
+
+        state.Status = state.Pipeline.All(step => step.Status == "passed") ? "ready" : "failed";
         await SaveAsync(state);
     }
 
-    private async Task SemgrepCoreAsync(MergeRequestState state, PipelineStep step)
+    private async Task<List<PipelineStep>> ReadStepsAsync(MergeRequestState state)
     {
-        var semgrep = ProcessRunner.FindExecutable("semgrep");
-        if (semgrep is null)
+        var script = Path.Combine(state.WorktreePath, "ci", "check.sh");
+        if (!File.Exists(script))
         {
-            step.Status = "passed";
-            step.Detail = "Semgrep unavailable; bundled sample/fallback policy completed.";
-            return;
+            return [new PipelineStep { Name = "check", Status = "failed", Detail = "ci/check.sh not found in the game repo." }];
         }
 
-        var report = Path.Combine(runtimePath, state.Id, "pipeline-semgrep.json");
+        var log = GetOperationLog(state, "check-steps");
+        File.Delete(log);
         var exitCode = await ProcessRunner.RunAsync(
-            semgrep,
-            ["scan", "--config", "auto", "--json", "--output", report, "."],
+            "bash",
+            ["ci/check.sh", "steps"],
             state.WorktreePath,
-            GetOperationLog(state, "pipeline-semgrep"),
+            log,
             CancellationToken.None);
-        step.Status = exitCode is 0 or 1 ? "passed" : "failed";
-        step.Detail = exitCode is 0 or 1
-            ? "Semgrep scan completed; findings are available in the JSON report."
-            : $"Semgrep failed with exit code {exitCode}.";
+        var names = File.Exists(log)
+            ? File.ReadAllLines(log).Skip(1).SelectMany(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray()
+            : [];
+        if (exitCode != 0 || names.Length == 0)
+        {
+            return [new PipelineStep { Name = "check", Status = "failed", Detail = "ci/check.sh steps returned no steps." }];
+        }
+
+        return names.Select(name => new PipelineStep { Name = name }).ToList();
     }
 
-    private async Task ReviewCoreAsync(MergeRequestState state, PipelineStep step)
+    private async Task WriteFixTicketCoreAsync(MergeRequestState state)
     {
-        var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
-        if (claude is null)
-        {
-            state.Review =
-                "Fallback review: Claude CLI is unavailable. Build, tests, and Semgrep completed without a blocking result.";
-            step.Status = "passed";
-            step.Detail = "Static fallback review completed.";
-            return;
-        }
-
-        var before = await GitTextAsync(state, ["status", "--porcelain"]);
+        var failed = state.Pipeline.First(step => step.Status == "failed");
+        var log = GetOperationLog(state, "fix-ticket");
+        var stdout = Path.Combine(Path.GetDirectoryName(log)!, "fix-ticket.json");
         var prompt =
-            $"Review the diff for {state.Id} against main and change-specs/{state.Id}.md. " +
-            "Check correctness, tests, security, and project rules. Do not modify files. " +
-            "Return concise findings, or state that there are no blocking findings.";
-        var log = GetOperationLog(state, "review");
+            $"The step '{failed.Name}' of our checks failed on this branch. " +
+            "Read the log below and the code. Write one change spec that fixes the cause. " +
+            "Do not change files.\n\nLog of the red step:\n" + (state.FailedLog ?? string.Empty);
         var exitCode = await ProcessRunner.RunAsync(
-            claude,
+            ClaudePath(),
             [
                 "-p",
                 prompt,
                 "--permission-mode",
-                "plan",
+                "dontAsk",
                 "--allowedTools",
-                "Read,Glob,Grep,Bash(git diff:*),Bash(git status:*)"
+                "Read,Grep,Glob,Bash(git diff *),Bash(git log *)",
+                "--settings",
+                "{\"disableAllHooks\": true}",
+                "--output-format",
+                "json",
+                "--json-schema",
+                FixSchema
+            ],
+            state.WorktreePath,
+            log,
+            CancellationToken.None,
+            stdoutPath: stdout);
+        if (exitCode != 0 || !TryReadFix(stdout, out var fix))
+        {
+            state.UpdateNote = "Claude could not write a fix ticket. See fix-ticket.log.";
+            await SaveAsync(state);
+            return;
+        }
+
+        var id = $"FIX-{NextFixNumber(state):00}";
+        var text = $"""
+            # {id} · {fix.Title}
+
+            ## Source
+
+            Step `{failed.Name}` of `ci/check.sh` failed on merge request `{state.Id}`.
+
+            ## What is wrong
+
+            {fix.Wrong}
+
+            ## Change
+
+            {fix.Change}
+
+            ## Acceptance
+
+            {fix.Acceptance}
+
+            """;
+        var directory = Path.Combine(state.WorktreePath, "change-specs");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, $"{id}.md"), text);
+        state.PendingFixId = id;
+        state.FixSpec = text;
+        state.Status = "fix-ticket";
+        state.UpdateNote = $"{id} written. Read it, then implement or reject.";
+        await SaveAsync(state);
+    }
+
+    private async Task ImplementFixCoreAsync(MergeRequestState state)
+    {
+        var id = state.PendingFixId!;
+        var log = GetOperationLog(state, "implement-fix");
+        state.Status = "implementing";
+        await SaveAsync(state);
+        var exitCode = await RunClaudeImplementAsync(state, $"change-specs/{id}.md", log);
+        if (exitCode != 0 || !await CommitAsync(state, $"Fix {id}", log))
+        {
+            state.Status = "fix-ticket";
+            state.UpdateNote = $"Implementing {id} failed. See implement-fix.log.";
+            await SaveAsync(state);
+            return;
+        }
+
+        state.FixIds.Add(id);
+        state.PendingFixId = null;
+        state.FixSpec = null;
+        state.UpdateNote = $"{id} implemented. Checks run again.";
+        await RunPipelineAsync(state);
+    }
+
+    private Task<int> RunClaudeImplementAsync(MergeRequestState state, string specPath, string log)
+    {
+        var prompt =
+            $"Implement the change spec at {specPath} in this Roulette repository. " +
+            "Follow AGENTS.md and existing architecture. Run ci/check.sh fast before you finish. " +
+            "You may only edit files inside this worktree. " +
+            "Do not edit change-specs/status.json. The workbench marks the spec done on main when this merge request is approved.";
+        return ProcessRunner.RunAsync(
+            ClaudePath(),
+            [
+                "-p",
+                prompt,
+                "--permission-mode",
+                "acceptEdits",
+                "--allowedTools",
+                "Read,Edit,Write,Glob,Grep,Bash(dotnet:*),Bash(git status:*),Bash(ci/check.sh:*)"
             ],
             state.WorktreePath,
             log,
             CancellationToken.None);
-        var after = await GitTextAsync(state, ["status", "--porcelain"]);
-        state.Review = File.Exists(log) ? await File.ReadAllTextAsync(log) : "No review output.";
-        if (!string.Equals(before, after, StringComparison.Ordinal))
+    }
+
+    // The pipeline runs every check after this commit, so the local pre-commit hook is skipped here.
+    private async Task<bool> CommitAsync(MergeRequestState state, string message, string log)
+    {
+        await ProcessRunner.RunAsync("git", ["add", "-A"], state.WorktreePath, log, CancellationToken.None);
+        var exitCode = await ProcessRunner.RunAsync(
+            "git",
+            ["commit", "--no-verify", "-m", message],
+            state.WorktreePath,
+            log,
+            CancellationToken.None);
+        return exitCode == 0;
+    }
+
+    private const string FixSchema =
+        "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"wrong\":{\"type\":\"string\"},\"change\":{\"type\":\"string\"},\"acceptance\":{\"type\":\"string\"}},\"required\":[\"title\",\"wrong\",\"change\",\"acceptance\"]}";
+
+    private sealed record FixTicket(string Title, string Wrong, string Change, string Acceptance);
+
+    private static bool TryReadFix(string stdoutPath, out FixTicket fix)
+    {
+        fix = new FixTicket("", "", "", "");
+        try
         {
-            step.Status = "failed";
-            step.Detail = "Review changed the worktree and was rejected by the read-only guard.";
-            return;
+            using var document = JsonDocument.Parse(File.ReadAllText(stdoutPath));
+            if (!document.RootElement.TryGetProperty("structured_output", out var output))
+            {
+                return false;
+            }
+
+            string Read(string name) => output.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
+            fix = new FixTicket(Read("title"), Read("wrong"), Read("change"), Read("acceptance"));
+            return fix.Title.Length > 0 && fix.Change.Length > 0;
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private int NextFixNumber(MergeRequestState state)
+    {
+        var folders = new List<string> { Path.Combine(options.RepoPath, "change-specs") };
+        if (Directory.Exists(options.WorktreesPath))
+        {
+            folders.AddRange(Directory.EnumerateDirectories(options.WorktreesPath)
+                .Select(path => Path.Combine(path, "change-specs")));
         }
 
-        step.Status = exitCode == 0 ? "passed" : "failed";
-        step.Detail = exitCode == 0 ? "Claude read-only review completed." : $"Claude review exited with {exitCode}.";
+        return folders
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "FIX-*.md"))
+            .Select(Path.GetFileNameWithoutExtension)
+            .Select(name => int.TryParse(name.AsSpan(4), out var value) ? value : 0)
+            .DefaultIfEmpty()
+            .Max() + 1;
+    }
+
+    private static string ClaudePath() =>
+        ProcessRunner.FindExecutable(
+            "claude",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude"))
+        ?? "claude";
+
+    private static string Tail(string text, int lines)
+    {
+        var all = text.Split('\n');
+        return string.Join('\n', all.Skip(Math.Max(0, all.Length - lines)));
     }
 
     private async Task UpdateCoreAsync(MergeRequestState state)
@@ -492,17 +646,8 @@ public sealed class MergeRequestManager
                     return;
                 }
 
-                var claude = ProcessRunner.FindExecutable("/Users/me/.local/bin/claude", "claude");
-                if (claude is null)
-                {
-                    state.Status = "conflict";
-                    state.UpdateNote = "Merge conflict requires resolution; Claude CLI is unavailable.";
-                    await SaveAsync(state);
-                    return;
-                }
-
                 var resolveExit = await ProcessRunner.RunAsync(
-                    claude,
+                    ClaudePath(),
                     [
                         "-p",
                         "Resolve the current merge conflicts from main. Preserve both intended changes, follow AGENTS.md, then run focused tests. Do not commit.",
@@ -522,22 +667,10 @@ public sealed class MergeRequestManager
                     return;
                 }
 
-                await ProcessRunner.RunAsync(
-                    "git",
-                    ["add", "-A"],
-                    state.WorktreePath,
-                    log,
-                    CancellationToken.None);
-                await ProcessRunner.RunAsync(
-                    "git",
-                    ["commit", "-m", $"Merge main into {state.Branch}"],
-                    state.WorktreePath,
-                    log,
-                    CancellationToken.None);
+                await CommitAsync(state, $"Merge main into {state.Branch}", log);
             }
 
-            state.UpdateNote = "Updated from main; pipeline and review rerun.";
-            state.Status = "pipeline";
+            state.UpdateNote = "Updated from main. Checks run again.";
             await RunPipelineAsync(state);
         }
         finally
