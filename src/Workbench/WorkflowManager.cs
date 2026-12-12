@@ -80,11 +80,17 @@ public sealed class SpecManager(
                 return (path, id, flag);
             })
             .Where(item => item.flag is not { Done: true })
-            .Select(item => new SpecView(
-                item.id,
-                Title(item.path, item.id),
-                item.flag?.Approved == true,
-                requiresApproval))
+            .Select(item =>
+            {
+                var origin = Origin(item.path);
+                return new SpecView(
+                    item.id,
+                    Title(item.path, item.id),
+                    item.flag?.Approved == true,
+                    requiresApproval,
+                    origin.Kind,
+                    origin.Label);
+            })
             .ToArray();
     }
 
@@ -180,7 +186,34 @@ public sealed class SpecManager(
         File.Delete(path);
     }
 
-    private static string Title(string path, string id)
+    // Triage and fix tickets carry a "## Source" section written by the Workbench.
+    // Any other spec counts as written by hand.
+    public static SpecOriginInfo Origin(string path)
+    {
+        var lines = File.ReadLines(path).Take(40).ToArray();
+        var index = Array.FindIndex(lines, line => line.Trim() == "## Source");
+        var source = index < 0
+            ? string.Empty
+            : lines.Skip(index + 1).FirstOrDefault(line => line.Trim().Length > 0) ?? string.Empty;
+        if (source.StartsWith("ZAP", StringComparison.Ordinal))
+        {
+            return new SpecOriginInfo("triage", "Triage · ZAP");
+        }
+
+        if (source.StartsWith("Semgrep", StringComparison.Ordinal))
+        {
+            return new SpecOriginInfo("triage", "Triage · Semgrep");
+        }
+
+        if (source.Contains("ci/check.sh", StringComparison.Ordinal))
+        {
+            return new SpecOriginInfo("fix", "Fix ticket from a red step");
+        }
+
+        return new SpecOriginInfo("hand", "written by hand");
+    }
+
+    public static string Title(string path, string id)
     {
         return File.ReadLines(path).FirstOrDefault()?.TrimStart('#', ' ') ?? id;
     }

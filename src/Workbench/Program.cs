@@ -211,6 +211,28 @@ app.MapGet("/api/mrs/{id}", async (string id, MergeRequestManager manager) =>
         return Results.NotFound();
     }
 });
+app.MapGet("/api/mrs/{id}/spec", (string id, MergeRequestManager manager) =>
+{
+    try
+    {
+        return Results.Ok(manager.ReadSpec(id));
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+});
+app.MapGet("/api/mrs/{id}/log", (string id, MergeRequestManager manager) =>
+{
+    try
+    {
+        return Results.Ok(new { log = manager.ReadFailedStepLog(id) });
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+});
 app.MapPost("/api/mrs/{id}/checks", async (string id, MergeRequestManager manager) =>
     ToActionResult(await manager.RunChecksAsync(id)));
 app.MapPost("/api/mrs/{id}/fix-ticket", async (string id, MergeRequestManager manager) =>

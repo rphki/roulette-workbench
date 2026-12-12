@@ -12,6 +12,11 @@ Roulette repo, plus `jq` for its Claude review step. Semgrep and Docker/ZAP are
 optional because completed sample reports are bundled for local flow testing.
 Set `Roulette:RepoPath` in `appsettings.json` to the Roulette repo path.
 
+The Workbench does not use `ci/mr.sh` from the Roulette repo. That script is a
+separate way to run merge requests from the terminal. The Workbench has its own
+implementation in `src/Workbench/MergeRequestManager.cs` and shares only the
+checks in `ci/check.sh`.
+
 ## Run
 
 From this repo root:

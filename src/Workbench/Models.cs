@@ -119,7 +119,14 @@ public sealed record MergeRequestView(
     bool CanApprove,
     bool CanWriteFixTicket,
     bool CanImplementFix,
-    string Diff);
+    string Diff,
+    string Title,
+    string Origin,
+    string OriginLabel,
+    int Round,
+    IReadOnlyList<string> FixIds,
+    int? ChangedFiles,
+    string? Activity);
 
 public sealed class WorkflowFile
 {
@@ -135,7 +142,11 @@ public sealed record SpecView(
     string Id,
     string Title,
     bool Approved,
-    bool RequiresApproval);
+    bool RequiresApproval,
+    string Origin,
+    string OriginLabel);
+
+public sealed record SpecOriginInfo(string Kind, string Label);
 
 public sealed record SpecDocument(string Id, string Title, string Content);
 

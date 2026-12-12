@@ -18,7 +18,7 @@ public sealed class MergeRequestManager
     private readonly string runtimePath;
     private readonly ConcurrentDictionary<string, MergeRequestState> states =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, byte> busy = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> busy = new(StringComparer.OrdinalIgnoreCase);
 
     public MergeRequestManager(
         IOptions<RouletteOptions> options,
@@ -56,7 +56,7 @@ public sealed class MergeRequestManager
             return (false, "A merge request for this spec already exists.");
         }
 
-        if (!busy.TryAdd(id, 0))
+        if (!busy.TryAdd(id, "implement"))
         {
             return (false, "This merge request is already being changed.");
         }
@@ -83,6 +83,11 @@ public sealed class MergeRequestManager
             throw new KeyNotFoundException(id);
         }
 
+        var specFile = SpecFile(state);
+        var origin = specFile is null
+            ? new SpecOriginInfo("hand", "written by hand")
+            : SpecManager.Origin(specFile);
+        busy.TryGetValue(state.Id, out var activity);
         return new MergeRequestView(
             state.Id,
             state.Branch,
@@ -99,7 +104,63 @@ public sealed class MergeRequestManager
             state.CanApprove,
             state.CanWriteFixTicket,
             state.CanImplementFix,
-            await GetDiffAsync(state));
+            await GetDiffAsync(state),
+            specFile is null ? state.Id : SpecManager.Title(specFile, state.Id),
+            origin.Kind,
+            origin.Label,
+            1 + state.FixIds.Count + (state.PendingFixId is null ? 0 : 1),
+            state.FixIds,
+            await CountChangedFilesAsync(state),
+            activity);
+    }
+
+    public SpecDocument ReadSpec(string id)
+    {
+        if (!states.TryGetValue(id, out var state) || SpecFile(state) is not { } path)
+        {
+            throw new KeyNotFoundException(id);
+        }
+
+        return new SpecDocument(state.Id, SpecManager.Title(path, state.Id), File.ReadAllText(path));
+    }
+
+    // The whole log of the first red step. The step name comes from the stored pipeline, not the browser.
+    public string ReadFailedStepLog(string id)
+    {
+        if (!states.TryGetValue(id, out var state) ||
+            state.Pipeline.FirstOrDefault(step => step.Status == "failed") is not { } failed)
+        {
+            throw new KeyNotFoundException(id);
+        }
+
+        var path = Path.Combine(runtimePath, state.Id, $"check-{failed.Name}.log");
+        return File.Exists(path) ? File.ReadAllText(path) : state.FailedLog ?? string.Empty;
+    }
+
+    // The main checkout loses an untracked spec on Implement, so the worktree copy comes first.
+    private static string? SpecFile(MergeRequestState state)
+    {
+        var inWorktree = Path.Combine(state.WorktreePath, "change-specs", $"{state.Id}.md");
+        if (File.Exists(inWorktree))
+        {
+            return inWorktree;
+        }
+
+        return File.Exists(state.SpecPath) ? state.SpecPath : null;
+    }
+
+    // Counts changed files on the branch without the change specs themselves.
+    private async Task<int?> CountChangedFilesAsync(MergeRequestState state)
+    {
+        if (!Directory.Exists(state.WorktreePath))
+        {
+            return null;
+        }
+
+        var names = await GitTextAsync(
+            state,
+            ["diff", "--name-only", "main...HEAD", "--", ".", ":(exclude)bin", ":(exclude)obj", ":(exclude)change-specs"]);
+        return names.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
     }
 
     public async Task<IReadOnlyList<MergeRequestView>> GetViewsAsync()
@@ -114,22 +175,23 @@ public sealed class MergeRequestManager
     }
 
     public Task<(bool Started, string Message)> RunChecksAsync(string id) =>
-        StartAsync(id, "Checks started.", state => state.PendingFixId is null
+        StartAsync(id, "checks", "Checks started.", state => state.PendingFixId is null
             ? null
             : "Implement or reject the fix ticket first.", RunPipelineAsync);
 
     public Task<(bool Started, string Message)> WriteFixTicketAsync(string id) =>
-        StartAsync(id, "Claude is writing the fix ticket.", state => state.CanWriteFixTicket
+        StartAsync(id, "fix-ticket", "Claude is writing the fix ticket.", state => state.CanWriteFixTicket
             ? null
             : "A fix ticket needs a red step and no open fix ticket.", WriteFixTicketCoreAsync);
 
     public Task<(bool Started, string Message)> ImplementFixAsync(string id) =>
-        StartAsync(id, "Claude is implementing the fix.", state => state.CanImplementFix
+        StartAsync(id, "implement-fix", "Claude is implementing the fix.", state => state.CanImplementFix
             ? null
             : "There is no fix ticket to implement.", ImplementFixCoreAsync);
 
     private async Task<(bool Started, string Message)> StartAsync(
         string id,
+        string activity,
         string startedMessage,
         Func<MergeRequestState, string?> refuse,
         Func<MergeRequestState, Task> work)
@@ -145,7 +207,7 @@ public sealed class MergeRequestManager
             return (false, reason);
         }
 
-        if (!busy.TryAdd(id, 0))
+        if (!busy.TryAdd(id, activity))
         {
             return (false, "Merge request is busy.");
         }
@@ -185,7 +247,7 @@ public sealed class MergeRequestManager
             return (false, closed);
         }
 
-        if (!busy.TryAdd(id, 0))
+        if (!busy.TryAdd(id, "update"))
         {
             return (false, "Merge request is busy.");
         }
@@ -213,7 +275,7 @@ public sealed class MergeRequestManager
             return (false, "Every pipeline step must be green before approval.");
         }
 
-        if (!busy.TryAdd(id, 0))
+        if (!busy.TryAdd(id, "approve"))
         {
             return (false, "Merge request is busy.");
         }
@@ -263,7 +325,7 @@ public sealed class MergeRequestManager
             return (false, closed);
         }
 
-        if (!busy.TryAdd(id, 0))
+        if (!busy.TryAdd(id, "reject"))
         {
             return (false, "Merge request is busy.");
         }

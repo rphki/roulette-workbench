@@ -64,6 +64,7 @@ The workbench has its own repository because it creates branches and worktrees i
 
 ## Change specs and merge requests
 
+- The Workbench does not call `ci/mr.sh` in the Roulette repo. That script is a second, separate way to run a merge request from the terminal. The Workbench runs branch, worktree, implementation, merge, and reject in `MergeRequestManager.cs`. From the Roulette repo it uses only `ci/check.sh` for the checks.
 - Development lists open Markdown specs in the Roulette repo’s `change-specs/` (`Roulette:RepoPath`). A ticket is open when `change-specs/status.json` has no `done: true` entry for its id (WB-13). Roulette tickets keep their number (`CS-02`). Specs created by triage are named `FIX-01`, `FIX-02` and so on and are written into that same Roulette folder (FIX-04). Tickets for the workbench itself stay in this repo’s `change-specs/` and are not listed there. The ticket title opens that spec rendered as Markdown: headings, lists, emphasis, links, tables, and fenced code (WB-15). HTML in the file is shown as text. Merge-request notes, diffs, and logs stay plain text.
 - `approved` and `done` are committed in that status file on Roulette `main`. Approve sets `approved`. Done, including after a merge request is approved, sets both. Hand-finished work uses the same file, as described in the Roulette `AGENTS.md`. The trash icon deletes an open ticket (WB-16). An untracked file disappears without a commit. A tracked file, or a status entry already on `main`, is removed in one commit. Delete waits until an open merge request for that ticket is rejected.
 - When a spec is implemented, the branch commits the original `change-specs/<id>.md` (WB-16). The Workbench removes that file from the main checkout when it was untracked, so the merge does not collide with it. Reject copies it back, untracked, before it removes the worktree. Approve merges it onto `main` at that same path. Triage still only writes the file. Specs already merged under `changes/` stay there.
@@ -71,9 +72,9 @@ The workbench has its own repository because it creates branches and worktrees i
 - “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree, the branch, and that runtime record. The row leaves the list (FIX-05).
 - “Reject” copies an untracked spec back into the main checkout, then removes the worktree, the branch, and the runtime record without a merge. The merge-request row leaves the list and the ticket returns (FIX-05, WB-16).
 
-## Implemented final behavior (WB-01 through WB-11)
+## Implemented final behavior (WB-01 through WB-19)
 
-The Workbench implements the base behavior plus all eleven WB changes:
+The Workbench implements the base behavior plus the WB changes below:
 
 - Operations controls the four APIs and two independent NPC profiles from
   `services.json`. Missing projects are hidden. Status distinguishes stopped,
@@ -118,7 +119,44 @@ The Workbench implements the base behavior plus all eleven WB changes:
 - `workflow.json` supplies `lean` and `strict` variants. Strict pauses for spec
   approval before implementation. Merge always needs a person: the variants
   set only the spec approval, and no setting turns off merge approval.
-  Workflow approvals are stored only under ignored `runtime/`.
+  Spec approvals are committed in `change-specs/status.json` on Roulette
+  `main`.
+- Development shows one card per open ticket (WB-19). The open spec and its
+  merge request `mr/<id>` are the same card, so Implement does not move the
+  work to another list. The card stays until the merge request is approved or
+  rejected. Five fixed stations run across the card: Spec, Approve spec,
+  Implement, Checks, Merge. Approve spec and Merge carry a person icon. In the
+  lean workflow Approve spec is dashed with “not required in lean”. Each
+  station is done (green, check), running (blue), waiting for a person
+  (yellow), failed (red, cross), or not reached yet (grey). Spec says where
+  the ticket came from (“Triage · ZAP”, “Triage · Semgrep”, “written by
+  hand”). Implement says how many files the branch changed, without
+  `change-specs/`, and the latest fix ticket (“+ fix FIX-04”). Checks lists
+  the steps in the order `ci/check.sh steps` returns them, with passed,
+  failed, running, pending, or skipped. The page has no fixed step names. A
+  status line under the stations says the current state in plain words. One
+  primary button offers the next step: Approve spec, Implement, Write fix
+  ticket, Implement fix, Update from main, Approve merge, or Run checks after
+  a step that stopped when the Workbench restarted. Small buttons on the right
+  open the spec, the diff, the fix ticket, and the full log of the red step,
+  and run checks, update from main, reject, mark done, or delete. Reject and
+  delete ask for confirmation first. A red step shows the end of its log on
+  the card, and a step that changed files says so. After a fix ticket the
+  header shows “round n”, where round 1 is the first implementation.
+- A line at the top of Development and a count on the Development tab list
+  every ticket that waits for a person: approve spec, merge, fix after a red
+  step, implement a written fix ticket, resolve a conflict with main, or look
+  at a failed implementation or a stopped step. A ticket that is only ready to
+  implement is not counted. The page polls every three seconds, on both tabs.
+- Triage shows the label “read-only” on the scan card and on the Spec station
+  of a triage ticket. Implement shows “worktree profile”. The full permission
+  profile cards sit in a collapsed section at the bottom of Development.
+- For the card the API adds: `origin` and `originLabel` on specs and merge
+  requests (read from the spec’s `## Source` section), `title`, `round`,
+  `fixIds`, `changedFiles`, and `activity` (the background action that is
+  running) on merge requests, plus `GET /api/mrs/{id}/spec` for a spec that
+  has moved into the worktree and `GET /api/mrs/{id}/log` for the whole log of
+  the first red step.
 
 The Claude CLI is resolved from `PATH`, then at `~/.local/bin/claude`. The
 review step is `ci/review.sh` in the Roulette repo. The pipeline fails a step

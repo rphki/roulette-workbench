@@ -228,6 +228,113 @@
       vertical-align: top;
     }
     dialog.viewer .markdown th { color: var(--muted); font-size: 12px; }
+
+    nav .count {
+      display: inline-block;
+      min-width: 18px;
+      margin-left: 6px;
+      padding: 0 5px;
+      border-radius: 99px;
+      background: var(--amber);
+      color: #241a05;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .waiting-line {
+      margin: 0 0 18px;
+      padding: 10px 12px;
+      border: 1px solid #6d5933;
+      border-radius: 8px;
+      background: #2c2516;
+      color: #ffe2a1;
+    }
+    .waiting-line.none { border-color: var(--line); background: none; color: var(--muted); }
+    .lanes { display: grid; gap: 14px; }
+    .lane {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: linear-gradient(145deg, var(--panel), #0f181d);
+      padding: 14px 16px;
+    }
+    .lane.attention { border-color: #6d5933; }
+    .lane-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; flex-wrap: wrap; }
+    .lane-head h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+    .lane-head .secondary { display: flex; flex-wrap: wrap; gap: 6px; }
+    .lane-head .secondary button { padding: 4px 9px; font-size: 12px; }
+    .lane-head .secondary button.icon { width: 28px; height: 28px; padding: 0; }
+    .tag {
+      display: inline-block;
+      padding: 1px 7px;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 400;
+    }
+    .tag.round { border-color: #4b3d73; color: #c9b8ff; }
+    .tag.profile { border-color: #2c4a63; color: var(--blue); }
+    .stations {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 12px 0 10px;
+      padding: 0;
+      list-style: none;
+    }
+    .station {
+      position: relative;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--line);
+      border-radius: 7px;
+      background: rgb(0 0 0 / 14%);
+      min-width: 0;
+    }
+    .station .name { display: flex; gap: 6px; align-items: center; font-weight: 700; font-size: 13px; }
+    .station .icon { width: 16px; text-align: center; flex: none; }
+    .station .person { margin-left: auto; color: var(--muted); }
+    .station .person svg { display: block; }
+    .station .sub { color: var(--muted); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
+    .station .tag { margin-top: 5px; }
+    .station.done { border-top-color: var(--green); }
+    .station.done .icon { color: var(--green); }
+    .station.running { border-top-color: var(--blue); }
+    .station.running .icon { color: var(--blue); }
+    .station.waiting { border-top-color: var(--amber); background: #2c2516; }
+    .station.waiting .icon, .station.waiting .person { color: var(--amber); }
+    .station.failed { border-top-color: var(--red); }
+    .station.failed .icon { color: var(--red); }
+    .station.idle .name { color: var(--muted); }
+    .station.lean { border-style: dashed; border-top-style: dashed; background: none; }
+    .station.lean .name { color: var(--muted); }
+    .steps { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
+    .steps li { display: flex; gap: 6px; align-items: baseline; }
+    .steps .state { margin-left: auto; color: var(--muted); }
+    .steps .passed .state { color: var(--green); }
+    .steps .failed .state, .steps .failed .step { color: var(--red); }
+    .steps .running .state { color: var(--blue); }
+    .steps .detail { display: block; color: var(--red); font-size: 11px; }
+    .lane-foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .status-line { flex: 1 1 320px; }
+    .status-line.waiting { color: var(--amber); }
+    .status-line.running { color: var(--blue); }
+    .status-line.failed { color: var(--red); }
+    .status-line.done { color: var(--green); }
+    .status-line .note { display: block; color: var(--muted); font-size: 12px; }
+    .lane pre.tail { max-height: 220px; margin-top: 10px; }
+    .lane .tail-label { margin-top: 10px; color: var(--muted); font-size: 12px; }
+    details.profiles { margin-top: 26px; }
+    details.profiles summary {
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    details.profiles .grid { margin-top: 12px; }
+    @media (max-width: 900px) { .stations { grid-template-columns: 1fr; } }
     #toast {
       position: fixed;
       right: 20px;
@@ -247,7 +354,7 @@
     <h1><span>●</span> Workbench</h1>
     <nav>
       <button class="active" data-tab="operations">Operations</button>
-      <button data-tab="development">Development</button>
+      <button data-tab="development">Development<span id="dev-count" class="count hidden"></span></button>
     </nav>
   </header>
 
@@ -261,6 +368,7 @@
     </section>
 
     <section id="development" class="tab">
+      <div id="waiting" class="waiting-line none">Nothing waits for you.</div>
       <div class="toolbar">
         <button class="primary" onclick="startAction('build')">Build</button>
         <button class="primary" onclick="startAction('test')">Tests</button>
@@ -276,9 +384,6 @@
         <pre id="run-log"></pre>
       </div>
 
-      <h2>Claude permission profiles</h2>
-      <div id="permissions" class="grid"></div>
-
       <h2>Security scans</h2>
       <div class="card">
         <div class="toolbar">
@@ -286,16 +391,19 @@
           <button onclick="triage('semgrep')">Triage Semgrep → FIX</button>
           <button onclick="startScan('zap')">Run ZAP baseline</button>
           <button onclick="triage('zap')">Triage ZAP → FIX</button>
+          <span class="tag profile" data-profile="triage">read-only</span>
         </div>
-        <div class="meta">Semgrep uses PATH when installed. ZAP uses Docker against Game.Api. Both use bundled completed reports when their tool is unavailable. Semgrep and ZAP triage each write one FIX ticket for each finding Claude chooses to fix.</div>
+        <div class="meta">Semgrep uses PATH when installed. ZAP uses Docker against Game.Api. Both use bundled completed reports when their tool is unavailable. Semgrep and ZAP triage each write one FIX ticket for each finding Claude chooses to fix. Triage runs Claude read-only.</div>
       </div>
 
-      <h2>Change specs</h2>
-      <p class="meta">Open Roulette tickets. Done tickets stay in <code>change-specs/</code> and are hidden. The trash icon deletes an open ticket.</p>
-      <div id="specs"></div>
+      <h2>Tickets</h2>
+      <p class="meta">One card per open Roulette ticket, from the spec to the merge. Done tickets stay in <code>change-specs/</code> and are hidden.</p>
+      <div id="lanes" class="lanes"></div>
 
-      <h2>Merge requests</h2>
-      <div id="mrs"></div>
+      <details class="profiles">
+        <summary>Claude permission profiles</summary>
+        <div id="permissions" class="grid"></div>
+      </details>
     </section>
   </main>
   <dialog id="viewer" class="viewer">
@@ -315,8 +423,8 @@
     let activeRun;
     let runSource;
     let mergeRequests = [];
-    let specMarkup = '';
-    let mergeRequestMarkup = '';
+    let permissionProfiles = {};
+    let workflowState = null;
 
     document.querySelectorAll('nav button').forEach(button => {
       button.addEventListener('click', () => {
@@ -591,18 +699,24 @@
     }
 
     async function loadPermissions() {
-      const profiles = await request('/api/permissions');
-      document.getElementById('permissions').innerHTML = Object.values(profiles).map(profile => `
+      permissionProfiles = await request('/api/permissions');
+      document.getElementById('permissions').innerHTML = Object.values(permissionProfiles).map(profile => `
         <article class="card permission">
           <strong>${escapeHtml(profile.label)}</strong>
           <div class="meta">${profile.mayChangeFiles ? 'May change files' : 'Read-only'} · ${profile.mayRunCommands ? 'Fixed commands allowed' : 'No commands'}</div>
           <div>${escapeHtml(profile.scope)}</div>
           <div class="meta">Tools: ${escapeHtml(profile.tools.join(', '))}</div>
         </article>`).join('');
+      const triage = permissionProfiles.triage;
+      document.querySelectorAll('[data-profile="triage"]').forEach(tag => {
+        tag.title = triage ? `${triage.label}: ${triage.scope}` : '';
+      });
+      laneMarkup.last = null;
     }
 
     async function loadWorkflow() {
       const workflow = await request('/api/workflow');
+      workflowState = workflow;
       document.getElementById('workflow').innerHTML = Object.entries(workflow.variants)
         .map(([id, value]) => `<option value="${id}" ${id === workflow.activeVariant ? 'selected' : ''}>${escapeHtml(value.label)}</option>`).join('');
     }
@@ -611,7 +725,8 @@
       try {
         await request(`/api/workflow/${variant}`, { method: 'PUT' });
         toast(`Workflow set to ${variant}.`);
-        await loadSpecs();
+        await loadWorkflow();
+        await loadDevelopment();
       } catch (error) { toast(error.message, true); }
     }
 
@@ -745,54 +860,278 @@
 
     async function openSpec(id) {
       try {
-        const spec = await request(`/api/specs/${id}`);
+        const spec = await request(mergeRequests.some(mr => mr.id === id) ? `/api/mrs/${id}/spec` : `/api/specs/${id}`);
         openViewer(spec.title, spec.content, true);
       } catch (error) { toast(error.message, true); }
     }
 
-    function openMergeRequest(id) {
+    function openDiff(id) {
       const mr = mergeRequests.find(item => item.id === id);
       if (!mr) return;
       const parts = [
         mr.implementationNote,
         mr.updateNote,
-        mr.fixSpec ? `Fix ticket ${mr.pendingFixId}\n${mr.fixSpec}` : '',
-        mr.failedLog ? `Red step, end of the log\n${mr.failedLog}` : '',
         mr.review ? `Review\n${mr.review}` : '',
         `Diff against main\n${mr.diff || 'No diff yet.'}`
       ].filter(Boolean);
-      openViewer(`${mr.id} · ${mr.branch}`, parts.join('\n\n'));
+      openViewer(`${mr.id} · ${mr.branch} · diff`, parts.join('\n\n'));
     }
 
-    async function loadSpecs() {
-      const specs = await request('/api/specs');
-      const markup = specs.length ? `
-        <div class="sheet-wrap">
-        <table class="sheet">
-          <thead>
-            <tr>
-              <th class="fit"><span class="sr">Delete</span></th>
-              <th class="fit">Approve</th>
-              <th class="fit">Implement</th>
-              <th>Ticket</th>
-              <th class="fit">Done</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${specs.map(spec => `
-              <tr>
-                <td class="fit"><button class="icon danger" title="Delete ticket" aria-label="Delete ${escapeHtml(spec.id)}" onclick="deleteSpec('${spec.id}')">${trashIcon}</button></td>
-                <td class="fit"><button onclick="approveSpec('${spec.id}')" ${spec.requiresApproval && !spec.approved ? '' : 'disabled'} title="${spec.requiresApproval ? 'Accept this spec' : 'The lean workflow does not require spec approval'}">Approve</button></td>
-                <td class="fit"><button class="primary" onclick="implement('${spec.id}')" ${spec.requiresApproval && !spec.approved ? 'disabled' : ''}>Implement</button></td>
-                <td><button class="link" onclick="openSpec('${spec.id}')">${escapeHtml(spec.title)}</button></td>
-                <td class="fit"><button onclick="markDone('${spec.id}')">Done</button></td>
-              </tr>`).join('')}
-          </tbody>
-        </table>
-        </div>` : '<div class="meta">No open change specs.</div>';
-      if (markup === specMarkup) return;
-      specMarkup = markup;
-      document.getElementById('specs').innerHTML = markup;
+    function openFixTicket(id) {
+      const mr = mergeRequests.find(item => item.id === id);
+      if (mr?.fixSpec) openViewer(`${mr.pendingFixId} · fix ticket for ${mr.id}`, mr.fixSpec, true);
+    }
+
+    async function openLog(id) {
+      try {
+        const result = await request(`/api/mrs/${id}/log`);
+        const step = mergeRequests.find(item => item.id === id)?.pipeline.find(item => item.status === 'failed');
+        openViewer(`${id} · log of ${step?.name || 'the red step'}`, result.log || 'The log is empty.');
+      } catch (error) { toast(error.message, true); }
+    }
+
+    const personIcon = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>';
+    const stationIcons = { done: '✓', running: '●', waiting: '!', failed: '✕', idle: '○', lean: '–' };
+    const stepWords = { passed: 'passed', failed: 'failed', running: 'running', pending: 'pending', blocked: 'skipped' };
+    const busyStatuses = ['implementing', 'pipeline', 'updating'];
+
+    function tail(text, lines) {
+      return String(text ?? '').replace(/\s+$/, '').split('\n').slice(-lines).join('\n');
+    }
+
+    function profileTag(id, text) {
+      const profile = permissionProfiles[id];
+      const title = profile ? `${profile.label}: ${profile.scope}` : '';
+      return `<span class="tag profile" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
+    }
+
+    // Everything a card shows is derived here from the spec list, the merge request and the workflow.
+    function laneModel(id, spec, mr) {
+      const strict = spec ? spec.requiresApproval : workflowState?.variants?.[workflowState.activeVariant]?.approveSpecBeforeImplementation !== false;
+      const title = spec?.title || mr?.title || id;
+      const originLabel = spec?.originLabel || mr?.originLabel || 'written by hand';
+      const origin = spec?.origin || mr?.origin || 'hand';
+      // The busy action stays set while its follow-up checks run, so a running pipeline wins.
+      const activity = mr?.activity ? (mr.status === 'pipeline' ? 'checks' : mr.activity) : null;
+      const pipeline = mr?.pipeline || [];
+      const failedStep = pipeline.find(step => step.status === 'failed');
+      const fixIds = mr?.fixIds || [];
+      const lastFix = mr?.pendingFixId || fixIds[fixIds.length - 1];
+
+      const stations = [];
+      stations.push({
+        name: 'Spec', state: 'done', sub: originLabel,
+        extra: origin === 'triage' ? profileTag('triage', 'read-only') : ''
+      });
+      if (!strict) {
+        stations.push({ name: 'Approve spec', person: true, state: 'lean', sub: 'not required in lean' });
+      } else if (mr || spec?.approved) {
+        stations.push({ name: 'Approve spec', person: true, state: 'done', sub: 'approved' });
+      } else {
+        stations.push({ name: 'Approve spec', person: true, state: 'waiting', sub: 'waiting for you' });
+      }
+
+      const implement = { name: 'Implement', extra: profileTag('implement', 'worktree profile') };
+      const fixNote = lastFix ? `+ fix ${lastFix}` : '';
+      if (!mr) {
+        Object.assign(implement, { state: 'idle', sub: 'not started' });
+      } else if (activity === 'implement') {
+        Object.assign(implement, { state: 'running', sub: 'Claude is implementing' });
+      } else if (activity === 'implement-fix') {
+        Object.assign(implement, { state: 'running', sub: `Claude is implementing ${fixNote}` });
+      } else if (mr.status === 'failed' && pipeline.length === 0) {
+        Object.assign(implement, { state: 'failed', sub: 'nothing committed' });
+      } else {
+        const files = mr.changedFiles == null ? 'committed' : `${mr.changedFiles} file${mr.changedFiles === 1 ? '' : 's'} changed`;
+        const fix = mr.pendingFixId ? `next: fix ${mr.pendingFixId}` : fixNote;
+        Object.assign(implement, { state: 'done', sub: [files, fix].filter(Boolean).join(' · ') });
+      }
+      stations.push(implement);
+
+      const checks = { name: 'Checks', steps: pipeline };
+      if (!mr || (pipeline.length === 0 && mr.status !== 'pipeline')) {
+        Object.assign(checks, { state: 'idle', sub: 'not reached yet' });
+      } else if (pipeline.some(step => step.status === 'running') || (activity && mr.status === 'pipeline')) {
+        Object.assign(checks, { state: 'running', sub: 'running' });
+      } else if (mr.status === 'updating') {
+        Object.assign(checks, { state: activity ? 'running' : 'idle', sub: activity ? 'waiting for the update' : 'not run since the update' });
+      } else if (failedStep) {
+        Object.assign(checks, { state: 'failed', sub: `${failedStep.name} failed` });
+      } else if (pipeline.length && pipeline.every(step => step.status === 'passed')) {
+        Object.assign(checks, { state: 'done', sub: 'all passed' });
+      } else {
+        Object.assign(checks, { state: 'idle', sub: 'not run yet' });
+      }
+      stations.push(checks);
+
+      const merge = { name: 'Merge', person: true };
+      if (mr?.status === 'conflict') Object.assign(merge, { state: 'failed', sub: 'conflict with main' });
+      else if (activity === 'approve') Object.assign(merge, { state: 'running', sub: 'merging' });
+      else if (mr?.canApprove) Object.assign(merge, { state: 'waiting', sub: 'waiting for you' });
+      else if (failedStep) Object.assign(merge, { state: 'idle', sub: 'blocked' });
+      else Object.assign(merge, { state: 'idle', sub: 'not reached yet' });
+      stations.push(merge);
+
+      // Status line, primary next step, and whether a person must act.
+      let status = { tone: '', text: '', note: '' };
+      let primary = null;
+      let waiting = null;
+      const note = mr?.updateNote || '';
+      if (!mr) {
+        if (strict && !spec?.approved) {
+          status = { tone: 'waiting', text: 'Waiting for you: approve the spec' };
+          primary = { label: 'Approve spec', run: `approveSpec('${id}')` };
+          waiting = `approve spec ${id}`;
+        } else {
+          status = { tone: '', text: 'Ready to implement. Claude works in its own worktree.' };
+          primary = { label: 'Implement', run: `implement('${id}')` };
+        }
+      } else if (activity === 'implement') {
+        status = { tone: 'running', text: 'Claude is implementing the spec in its own worktree' };
+      } else if (activity === 'implement-fix') {
+        status = { tone: 'running', text: `Claude is implementing ${lastFix} in the same worktree. Checks run again after it.` };
+      } else if (activity === 'fix-ticket') {
+        status = { tone: 'running', text: `Claude is reading the log of ${failedStep?.name || 'the red step'} and writing a fix ticket` };
+      } else if (activity === 'update') {
+        status = { tone: 'running', text: 'Updating from main. Claude resolves conflicts if there are any.' };
+      } else if (activity === 'approve') {
+        status = { tone: 'running', text: 'Merging into main' };
+      } else if (activity === 'reject') {
+        status = { tone: 'running', text: 'Rejecting the merge request' };
+      } else if (activity === 'checks' || (activity && mr.status === 'pipeline')) {
+        const running = pipeline.find(step => step.status === 'running');
+        status = { tone: 'running', text: running ? `Checks are running: ${running.name}` : 'Checks are starting' };
+      } else if (busyStatuses.includes(mr.status)) {
+        status = { tone: 'failed', text: 'This step stopped before it finished, probably because the Workbench restarted.', note: 'Run the checks again or reject the merge request.' };
+        if (mr.canAct && !mr.pendingFixId) primary = { label: 'Run checks', run: `mrAction('${id}', 'checks')` };
+        waiting = `look at ${id}`;
+      } else if (mr.status === 'conflict') {
+        status = { tone: 'failed', text: 'Conflict with main', note };
+        if (mr.canAct) primary = { label: 'Update from main', run: `mrAction('${id}', 'update')` };
+        waiting = `resolve conflict ${id}`;
+      } else if (mr.status === 'fix-ticket') {
+        status = { tone: 'waiting', text: `Waiting for you: read ${mr.pendingFixId}, then implement it or reject the merge request`, note: note.startsWith('Implementing') ? note : '' };
+        primary = { label: 'Implement fix', run: `mrAction('${id}', 'implement-fix')`, disabled: !mr.canImplementFix };
+        waiting = `implement fix ${mr.pendingFixId} on ${id}`;
+      } else if (mr.status === 'ready' && mr.canApprove) {
+        status = { tone: 'done', text: 'All checks passed. Waiting for you: review the diff and merge' };
+        primary = { label: 'Approve merge', run: `mrAction('${id}', 'approve')` };
+        waiting = `merge ${id}`;
+      } else if (mr.status === 'failed' && failedStep) {
+        status = { tone: 'failed', text: `${failedStep.name} failed. Merge is blocked until all checks pass`, note: note.startsWith('Claude could not') ? note : '' };
+        primary = { label: 'Write fix ticket', run: `mrAction('${id}', 'fix-ticket')`, disabled: !mr.canWriteFixTicket };
+        waiting = `fix ${id}`;
+      } else if (mr.status === 'failed' && pipeline.length === 0) {
+        status = { tone: 'failed', text: 'Implementation failed, nothing committed', note: [mr.implementationNote, mr.canAct ? 'Reject to start again.' : ''].filter(Boolean).join(' ') };
+        if (!mr.canAct) primary = { label: 'Implement', run: `implement('${id}')` };
+        waiting = `look at ${id}`;
+      } else if (mr.status === 'failed') {
+        status = { tone: 'failed', text: 'The last action failed', note };
+        if (mr.canAct) primary = { label: 'Update from main', run: `mrAction('${id}', 'update')` };
+        waiting = `look at ${id}`;
+      } else {
+        status = { tone: '', text: mr.status, note };
+      }
+      if (mr && !mr.canAct && !activity && mr.status !== 'failed') {
+        status.note = [status.note, 'The worktree is gone.'].filter(Boolean).join(' ');
+      }
+
+      const secondary = [];
+      secondary.push({ label: 'Spec', run: `openSpec('${id}')` });
+      if (mr) {
+        if (mr.pendingFixId && mr.fixSpec) secondary.push({ label: 'Fix ticket', run: `openFixTicket('${id}')` });
+        secondary.push({ label: 'Diff', run: `openDiff('${id}')` });
+        if (failedStep) secondary.push({ label: 'Full log', run: `openLog('${id}')` });
+        if (!activity && primary?.label !== 'Run checks') secondary.push({ label: 'Run checks', run: `mrAction('${id}', 'checks')`, disabled: !mr.canAct || !!mr.pendingFixId });
+        if (!activity && primary?.label !== 'Update from main') secondary.push({ label: 'Update from main', run: `mrAction('${id}', 'update')`, disabled: !mr.canAct });
+        secondary.push({ label: 'Reject', run: `mrAction('${id}', 'reject')`, danger: true, disabled: !mr.canAct || !!activity });
+      } else {
+        secondary.push({ label: 'Mark done', run: `markDone('${id}')`, title: 'For work finished by hand' });
+        secondary.push({ label: trashIcon, icon: true, run: `deleteSpec('${id}')`, danger: true, title: `Delete ${id}` });
+      }
+
+      return { id, title, mr, round: mr?.round || 1, stations, status, primary, secondary, waiting, failedStep };
+    }
+
+    function stationMarkup(station) {
+      const steps = station.steps?.length ? `
+        <ul class="steps">
+          ${station.steps.map(step => `
+            <li class="${escapeHtml(step.status)}">
+              <span class="step">${escapeHtml(step.name)}</span>
+              <span class="state">${escapeHtml(stepWords[step.status] || step.status)}</span>
+            </li>
+            ${step.status === 'failed' && step.detail ? `<li class="failed"><span class="detail">${escapeHtml(step.detail)}</span></li>` : ''}`).join('')}
+        </ul>` : '';
+      return `
+        <li class="station ${station.state}">
+          <div class="name">
+            <span class="icon" aria-hidden="true">${stationIcons[station.state]}</span>
+            <span>${escapeHtml(station.name)}</span>
+            ${station.person ? `<span class="person" title="A person decides here">${personIcon}</span>` : ''}
+          </div>
+          <div class="sub">${escapeHtml(station.sub)}</div>
+          ${station.extra || ''}
+          ${steps}
+        </li>`;
+    }
+
+    function laneMarkup(lane) {
+      const { id, mr } = lane;
+      const buttons = lane.secondary.map(item => `
+        <button class="${item.icon ? 'icon ' : ''}${item.danger ? 'danger' : ''}" onclick="${item.run}" ${item.disabled ? 'disabled' : ''} ${item.title ? `title="${escapeHtml(item.title)}" aria-label="${escapeHtml(item.title)}"` : ''}>${item.icon ? item.label : escapeHtml(item.label)}</button>`).join('');
+      const failedLog = lane.failedStep && mr?.failedLog ? `
+        <div class="tail-label">End of the ${escapeHtml(lane.failedStep.name)} log</div>
+        <pre class="tail">${escapeHtml(tail(mr.failedLog, 14))}</pre>` : '';
+      return `
+        <article class="lane ${lane.waiting ? 'attention' : ''}" data-lane="${escapeHtml(id)}">
+          <div class="lane-head">
+            <h3>
+              <button class="link" onclick="openSpec('${id}')">${escapeHtml(lane.title)}</button>
+              ${lane.round > 1 ? `<span class="tag round">round ${lane.round}</span>` : ''}
+              ${mr ? `<span class="tag">${escapeHtml(mr.branch)}</span>` : ''}
+            </h3>
+            <div class="secondary">${buttons}</div>
+          </div>
+          <ol class="stations">${lane.stations.map(stationMarkup).join('')}</ol>
+          <div class="lane-foot">
+            <div class="status-line ${lane.status.tone}">
+              ${escapeHtml(lane.status.text)}
+              ${lane.status.note ? `<span class="note">${escapeHtml(lane.status.note)}</span>` : ''}
+            </div>
+            ${lane.primary ? `<button class="primary" onclick="${lane.primary.run}" ${lane.primary.disabled ? 'disabled' : ''}>${escapeHtml(lane.primary.label)}</button>` : ''}
+          </div>
+          ${failedLog}
+        </article>`;
+    }
+
+    function renderWaiting(lanes) {
+      const items = lanes.map(lane => lane.waiting).filter(Boolean);
+      const line = document.getElementById('waiting');
+      line.className = `waiting-line ${items.length ? '' : 'none'}`;
+      line.textContent = items.length ? `${items.length} waiting for you: ${items.join(' · ')}` : 'Nothing waits for you.';
+      const count = document.getElementById('dev-count');
+      count.textContent = items.length;
+      count.classList.toggle('hidden', items.length === 0);
+    }
+
+    async function loadDevelopment() {
+      const [specs, mrs] = await Promise.all([request('/api/specs'), request('/api/mrs')]);
+      mergeRequests = mrs;
+      const specById = new Map(specs.map(spec => [spec.id, spec]));
+      const mrById = new Map(mrs.map(mr => [mr.id, mr]));
+      const ids = [...new Set([...specs.map(spec => spec.id), ...mrs.map(mr => mr.id)])]
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      const lanes = ids.map(id => laneModel(id, specById.get(id), mrById.get(id)));
+      renderWaiting(lanes);
+      const markup = lanes.length ? lanes.map(laneMarkup).join('') : '<div class="meta">No open tickets.</div>';
+      if (markup === laneMarkup.last) return;
+      laneMarkup.last = markup;
+      document.getElementById('lanes').innerHTML = markup;
+    }
+
+    function refreshDevelopment() {
+      return loadDevelopment().catch(error => toast(error.message, true));
     }
 
     async function approveSpec(id) {
@@ -800,15 +1139,16 @@
         const result = await request(`/api/specs/${id}/approve`, { method: 'POST' });
         toast(result?.message || `${id} approved.`);
       } catch (error) { toast(error.message, true); }
-      await loadSpecs();
+      await refreshDevelopment();
     }
 
     async function deleteSpec(id) {
+      if (!confirm(`Delete ${id}? A tracked spec is removed in a commit on main.`)) return;
       try {
         const result = await request(`/api/specs/${id}/delete`, { method: 'POST' });
         toast(result?.message || `${id} deleted.`);
       } catch (error) { toast(error.message, true); }
-      await loadSpecs();
+      await refreshDevelopment();
     }
 
     async function markDone(id) {
@@ -816,65 +1156,23 @@
         const result = await request(`/api/specs/${id}/done`, { method: 'POST' });
         toast(result?.message || `${id} marked done.`);
       } catch (error) { toast(error.message, true); }
-      await loadSpecs();
+      await refreshDevelopment();
     }
 
     async function implement(id) {
       try {
         await request(`/api/specs/${id}/implement`, { method: 'POST' });
-        toast(`${id} implementation started.`);
-        await loadMrs();
       } catch (error) { toast(error.message, true); }
+      await refreshDevelopment();
     }
 
     async function mrAction(id, action) {
+      if (action === 'reject' && !confirm(`Reject ${id}? The worktree and the branch mr/${id} are removed.`)) return;
       try {
         const result = await request(`/api/mrs/${id}/${action}`, { method: 'POST' });
-        toast(result?.message || `${action} started.`);
-        setTimeout(loadMrs, 500);
+        if (action === 'approve' || action === 'reject') toast(result?.message || `${action} done.`);
       } catch (error) { toast(error.message, true); }
-    }
-
-    async function loadMrs() {
-      try {
-        mergeRequests = await request('/api/mrs');
-        const markup = mergeRequests.length ? `
-          <div class="sheet-wrap">
-          <table class="sheet">
-            <thead>
-              <tr>
-                <th class="fit">Checks</th>
-                <th class="fit">Fix</th>
-                <th class="fit">Update</th>
-                <th class="fit">Approve</th>
-                <th class="fit">Reject</th>
-                <th>Merge request</th>
-                <th>Pipeline</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${mergeRequests.map(mr => `
-                <tr>
-                  <td class="fit"><button onclick="mrAction('${mr.id}', 'checks')" ${mr.canAct && !mr.pendingFixId ? '' : 'disabled'}>Run checks</button></td>
-                  <td class="fit">${mr.pendingFixId
-                    ? `<button class="primary" onclick="mrAction('${mr.id}', 'implement-fix')" ${mr.canImplementFix ? '' : 'disabled'}>Implement fix</button>`
-                    : `<button onclick="mrAction('${mr.id}', 'fix-ticket')" ${mr.canWriteFixTicket ? '' : 'disabled'}>Fix ticket</button>`}</td>
-                  <td class="fit"><button onclick="mrAction('${mr.id}', 'update')" ${mr.canAct ? '' : 'disabled'}>Update from main</button></td>
-                  <td class="fit"><button class="primary" onclick="mrAction('${mr.id}', 'approve')" ${mr.canApprove ? '' : 'disabled'}>Approve</button></td>
-                  <td class="fit"><button class="danger" onclick="mrAction('${mr.id}', 'reject')" ${mr.canAct ? '' : 'disabled'}>Reject</button></td>
-                  <td>
-                    <button class="link" onclick="openMergeRequest('${mr.id}')">${escapeHtml(mr.id)}</button>
-                    <div class="meta">${escapeHtml(mr.branch)} · <span class="status ${mr.status}"><i class="dot"></i><b>${escapeHtml(mr.status)}</b></span></div>
-                  </td>
-                  <td><div class="pipeline">${mr.pipeline.map(step => `<span class="${step.status}" title="${escapeHtml(step.detail || '')}"><i class="dot"></i> ${escapeHtml(step.name)}</span>`).join('')}</div></td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-          </div>` : '<div class="meta">No merge requests.</div>';
-        if (markup === mergeRequestMarkup) return;
-        mergeRequestMarkup = markup;
-        document.getElementById('mrs').innerHTML = markup;
-      } catch (error) { toast(error.message, true); }
+      await refreshDevelopment();
     }
 
     async function triage(kind) {
@@ -886,28 +1184,25 @@
         });
         const run = await response.json();
         if (response.status === 409 && run?.id) {
-          watchRun(run, () => loadSpecs());
+          watchRun(run, () => refreshDevelopment());
           toast('This triage is already running.');
           return;
         }
         if (!response.ok) throw new Error(run?.error || `${response.status} ${response.statusText}`);
-        watchRun(run, () => loadSpecs());
+        watchRun(run, () => refreshDevelopment());
       } catch (error) { toast(error.message, true); }
     }
 
     connectOperations();
-    Promise.all([loadServices(), loadPermissions(), loadWorkflow(), loadSpecs(), loadMrs()])
+    Promise.all([loadServices(), loadPermissions(), loadWorkflow()])
+      .then(() => loadDevelopment())
       .catch(error => toast(error.message, true));
     document.getElementById('viewer').addEventListener('click', event => {
       if (event.target === event.currentTarget) event.currentTarget.close();
     });
 
-    setInterval(() => {
-      if (document.getElementById('development').classList.contains('active')) {
-        loadSpecs().catch(error => toast(error.message, true));
-        loadMrs();
-      }
-    }, 3000);
+    // Also polls while Operations is open, so the tab count stays current.
+    setInterval(refreshDevelopment, 3000);
   </script>
 </body>
 </html>
