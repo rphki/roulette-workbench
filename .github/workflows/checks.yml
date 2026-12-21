@@ -27,3 +27,6 @@ jobs:
         run: dotnet build
       - name: Check formatting
         run: dotnet format --verify-no-changes
+      - name: Smoke test
+        shell: bash
+        run: ci/smoke.sh

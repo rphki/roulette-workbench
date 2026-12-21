@@ -421,7 +421,8 @@ public sealed class MergeRequestManager
 
         foreach (var step in state.Pipeline)
         {
-            if (step.Status == "failed")
+            // ReadStepsAsync returns one failed step when the checks cannot run at all.
+            if (step.Status == "failed" || Bash.Path is not { } bash)
             {
                 break;
             }
@@ -432,7 +433,7 @@ public sealed class MergeRequestManager
             File.Delete(log);
             var before = await GitTextAsync(state, ["status", "--porcelain"]);
             var exitCode = await ProcessRunner.RunAsync(
-                "bash",
+                bash,
                 ["ci/check.sh", step.Name],
                 state.WorktreePath,
                 log,
@@ -477,10 +478,15 @@ public sealed class MergeRequestManager
             return [new PipelineStep { Name = "check", Status = "failed", Detail = "ci/check.sh not found in the game repo." }];
         }
 
+        if (Bash.Path is not { } bash)
+        {
+            return [new PipelineStep { Name = "check", Status = "failed", Detail = Bash.MissingMessage }];
+        }
+
         var log = GetOperationLog(state, "check-steps");
         File.Delete(log);
         var exitCode = await ProcessRunner.RunAsync(
-            "bash",
+            bash,
             ["ci/check.sh", "steps"],
             state.WorktreePath,
             log,
@@ -664,11 +670,7 @@ public sealed class MergeRequestManager
             .Max() + 1;
     }
 
-    private static string ClaudePath() =>
-        ProcessRunner.FindExecutable(
-            "claude",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude"))
-        ?? "claude";
+    private static string ClaudePath() => ProcessRunner.FindClaude() ?? "claude";
 
     private static string Tail(string text, int lines)
     {

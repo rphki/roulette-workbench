@@ -46,4 +46,7 @@ dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhos
 ```text
 dotnet test
 dotnet format --verify-no-changes
+ci/smoke.sh
 ```
+
+`ci/smoke.sh` needs free ports 5100 to 5104. It clones Roulette into a temporary folder and does not call the real Claude.

@@ -57,6 +57,7 @@ The workbench has its own repository because it creates branches and worktrees i
 - Services always run from the main Roulette checkout, never from a worktree. The fixed ports allow only one instance per service.
 - Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the fixed arguments of the entry.
 - Stop ends the whole process tree (`Process.Kill(entireProcessTree: true)`) for the selected service. Services are not auto-stopped when the Workbench process exits.
+- `Ctrl+C` in the Workbench terminal does not end the services (FIX-08). On macOS and Linux, a shell with `trap` starts them. On Windows, they get their own hidden console.
 - The Workbench persists service PIDs under `runtime/services/<id>.pid` and re-attaches to still-running processes on restart.
 - Each process writes its log to `runtime/services/<id>.log`.
 - Operations watches every service on one server-sent event stream: status snapshots and a short tail of new log lines (WB-05, FIX-03). It does not open a stream per service and does not replay whole historical files.
@@ -104,7 +105,8 @@ The Workbench implements the base behavior plus the WB changes below:
 - The checks come from the Roulette repo (WB-18). The pipeline asks
   `bash ci/check.sh steps` for its steps and runs `bash ci/check.sh <step>` for
   each, in order, in the worktree. Exit code 0 is green. The first red step
-  blocks the rest. A missing `ci/check.sh` or tool is red. “Run checks” runs
+  blocks the rest. On Windows, Bash is the one from Git for Windows, never the
+  WSL Bash (FIX-08). A missing Bash, `ci/check.sh` or tool is red. “Run checks” runs
   them again. On a red step, “Fix ticket” lets Claude read the log and write
   `change-specs/FIX-nn.md` into the branch; “Implement fix” implements it in
   the same worktree, commits, and runs the checks again. Approval marks those

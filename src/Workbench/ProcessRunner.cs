@@ -109,24 +109,60 @@ public static class ProcessRunner
         }
     }
 
+    /// <summary>
+    /// Returns the first candidate that exists, as an absolute path or on PATH. On Windows, a name
+    /// without an extension is tried with the extensions from PATHEXT.
+    /// </summary>
     public static string? FindExecutable(params string[] candidates)
     {
-        foreach (var candidate in candidates)
+        foreach (var candidate in candidates.SelectMany(WithExtensions))
         {
-            if (Path.IsPathRooted(candidate) && File.Exists(candidate))
+            if (Path.IsPathRooted(candidate))
             {
-                return candidate;
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+
+                continue;
             }
 
-            var paths = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
-                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-            var match = paths.Select(path => Path.Combine(path, candidate)).FirstOrDefault(File.Exists);
-            if (match is not null)
+            if (FindOnPath(candidate).FirstOrDefault() is { } match)
             {
                 return match;
             }
         }
 
         return null;
+    }
+
+    public static IEnumerable<string> FindOnPath(string fileName) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(path => Path.Combine(path, fileName))
+            .Where(File.Exists);
+
+    /// <summary>
+    /// The Claude CLI. On Windows only claude.exe counts: claude.cmd would run through cmd.exe,
+    /// which breaks prompts with line breaks and quotes.
+    /// </summary>
+    public static string? FindClaude()
+    {
+        var name = OperatingSystem.IsWindows() ? "claude.exe" : "claude";
+        return FindExecutable(
+            name,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", name));
+    }
+
+    private static IEnumerable<string> WithExtensions(string candidate)
+    {
+        if (!OperatingSystem.IsWindows() || Path.HasExtension(candidate))
+        {
+            return [candidate];
+        }
+
+        return (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(extension => candidate + extension);
     }
 }

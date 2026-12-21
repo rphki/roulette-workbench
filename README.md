@@ -39,7 +39,7 @@ You need:
 
 Without Semgrep or Docker, the scans use the sample reports in [`samples/`](samples/).
 
-**Windows:** the Workbench builds and opens, but it cannot start the services there yet. [`FIX-08`](change-specs/FIX-08.md) describes the change. macOS and Linux work with `/bin/sh` and `lsof`.
+**Windows:** install [Git for Windows](https://git-scm.com/download/win). The checks run in its Bash, not in the WSL Bash. Claude Code must be installed as `claude.exe`, as its native installer does.
 
 Clone both repos side by side:
 
@@ -86,7 +86,7 @@ The Workbench commits and merges on `main` of your local Roulette clone. It neve
 - [`AGENTS.md`](AGENTS.md): rules for coding agents
 - [`change-specs/`](change-specs/): the tickets that built this app
 
-On GitHub, the `checks` workflow runs build and formatting on Linux and Windows. It starts on demand (`gh workflow run checks.yml`) or when a release is published, never on a push.
+`ci/smoke.sh` starts and stops all services and takes a ticket from the spec to the merge, with a stand-in for Claude Code and Semgrep. On GitHub, the `checks` workflow runs build, formatting and this smoke test on Linux and Windows. It starts on demand (`gh workflow run checks.yml`) or when a release is published, never on a push.
 
 ## License
 

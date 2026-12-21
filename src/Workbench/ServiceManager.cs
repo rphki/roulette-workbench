@@ -149,7 +149,9 @@ public sealed class ServiceManager : IAsyncDisposable
         arguments.AddRange(item.Args ?? []);
         var logPath = GetLogPath(item.Id);
         var stream = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-        var startInfo = new ProcessStartInfo("/bin/sh")
+        // Ctrl+C in the Workbench terminal must not end the services. On Windows, CreateNoWindow
+        // gives the service its own console. Elsewhere, a shell ignores the signals.
+        var startInfo = new ProcessStartInfo(OperatingSystem.IsWindows() ? "dotnet" : "/bin/sh")
         {
             WorkingDirectory = options.RepoPath,
             RedirectStandardOutput = true,
@@ -157,9 +159,13 @@ public sealed class ServiceManager : IAsyncDisposable
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add("trap '' INT HUP TERM; exec dotnet \"$@\"");
-        startInfo.ArgumentList.Add("workbench-dotnet");
+        if (!OperatingSystem.IsWindows())
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add("trap '' INT HUP TERM; exec dotnet \"$@\"");
+            startInfo.ArgumentList.Add("workbench-dotnet");
+        }
+
         foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
@@ -400,29 +406,46 @@ public sealed class ServiceManager : IAsyncDisposable
 
     private static async Task KillListenersOnPortAsync(int port)
     {
-        var startInfo = new ProcessStartInfo("lsof")
+        var listeners = OperatingSystem.IsWindows()
+            ? ParseNetstat(await ReadOutputAsync("netstat", ["-ano"]), port)
+            : ParsePids(await ReadOutputAsync("lsof", ["-nP", $"-iTCP:{port}", "-sTCP:LISTEN", "-t"]));
+        foreach (var listenerPid in listeners.Distinct())
+        {
+            await KillPidTreeAsync(listenerPid);
+        }
+    }
+
+    private static async Task<string> ReadOutputAsync(string fileName, string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo(fileName, arguments)
         {
             RedirectStandardOutput = true,
-            RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add("-nP");
-        startInfo.ArgumentList.Add($"-iTCP:{port}");
-        startInfo.ArgumentList.Add("-sTCP:LISTEN");
-        startInfo.ArgumentList.Add("-t");
         using var lookup = new Process { StartInfo = startInfo };
         lookup.Start();
         var output = await lookup.StandardOutput.ReadToEndAsync();
         await lookup.WaitForExitAsync();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (int.TryParse(line, out var listenerPid))
-            {
-                await KillPidTreeAsync(listenerPid);
-            }
-        }
+        return output;
     }
+
+    private static IEnumerable<int> ParsePids(string output) =>
+        output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => int.TryParse(line, out var pid) ? pid : 0)
+            .Where(pid => pid > 0);
+
+    // Columns: protocol, local address, foreign address, state, PID. Windows translates the state,
+    // so a listener is recognized by its foreign port 0.
+    private static IEnumerable<int> ParseNetstat(string output, int port) =>
+        output.Split('\n')
+            .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(columns => columns.Length == 5
+                && columns[0] == "TCP"
+                && columns[1].EndsWith($":{port}", StringComparison.Ordinal)
+                && columns[2].EndsWith(":0", StringComparison.Ordinal))
+            .Select(columns => int.TryParse(columns[4], out var pid) ? pid : 0)
+            .Where(pid => pid > 0);
 
     private static string FormatExitCode(Process process)
     {
@@ -464,7 +487,21 @@ public sealed class ServiceManager : IAsyncDisposable
         }
 
         var raw = File.ReadAllText(path).Trim();
-        return int.TryParse(raw, out var pid) ? pid : null;
+        return int.TryParse(raw, out var pid) && IsDotnetProcess(pid) ? pid : null;
+    }
+
+    // The system can give the PID of a stopped service to another program. Never adopt or stop that one.
+    private static bool IsDotnetProcess(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.ProcessName.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private void TryDeletePid(string id)
