@@ -38,8 +38,13 @@ start_workbench() {
   wait_for 30 "the Workbench answers" curl -sf -o /dev/null "$url/health"
 }
 
+# End only the Workbench. In Git Bash, kill would also end the services it started.
 stop_workbench() {
-  kill "$workbench" 2>/dev/null || true
+  if command -v taskkill > /dev/null; then
+    taskkill //F //PID "$(netstat -ano | awk '$2 ~ /:5100$/ && $3 ~ /:0$/ { print $5; exit }')" > /dev/null || true
+  else
+    kill "$workbench" 2>/dev/null || true
+  fi
   wait "$workbench" 2>/dev/null || true
   workbench=
 }
@@ -86,7 +91,7 @@ wait_for 120 "all services are healthy again" all_healthy
 stop_workbench
 sleep 3
 for port in 5101 5102 5103 5104; do
-  curl -sf -o /dev/null "http://localhost:$port/health" || fail "port $port still answers without the Workbench"
+  curl -sf -o /dev/null "http://localhost:$port/health" || fail "port $port answers without the Workbench"
 done
 echo "ok: the services run without the Workbench"
 start_workbench
