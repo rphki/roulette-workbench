@@ -20,6 +20,8 @@ public sealed class ServiceManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ManagedProcess> processes =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly SemaphoreSlim sharedProjectGate = new(1, 1);
+
     public ServiceManager(
         IOptions<RouletteOptions> options,
         IHttpClientFactory clients,
@@ -105,17 +107,53 @@ public sealed class ServiceManager : IAsyncDisposable
         }
     }
 
-    public Task<bool> StartAsync(string id)
+    public async Task<bool> StartAsync(string id)
     {
         var item = catalog.FirstOrDefault(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
         if (item is null)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
+        if (catalog.Count(entry => entry.Project == item.Project) == 1)
+        {
+            return Start(item, build: true);
+        }
+
+        // Entries that share a project must not build it at the same time. Windows locks the files.
+        await sharedProjectGate.WaitAsync();
+        try
+        {
+            if (IsServiceRunning(item.Id))
+            {
+                return true;
+            }
+
+            var logPath = GetLogPath(item.Id);
+            // Clear the log instead of deleting it: Windows refuses that while the page reads it.
+            await using (new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+            {
+            }
+
+            var exitCode = await ProcessRunner.RunAsync(
+                "dotnet",
+                ["build", item.Project, "--nologo", "-v", "quiet"],
+                options.RepoPath,
+                logPath,
+                CancellationToken.None);
+            return exitCode == 0 && Start(item, build: false);
+        }
+        finally
+        {
+            sharedProjectGate.Release();
+        }
+    }
+
+    private bool Start(ServiceDefinition item, bool build)
+    {
         if (processes.TryGetValue(item.Id, out var existing) && !existing.Process.HasExited)
         {
-            return Task.FromResult(true);
+            return true;
         }
 
         if (existing is not null)
@@ -137,9 +175,14 @@ public sealed class ServiceManager : IAsyncDisposable
             "run",
             "--project",
             item.Project,
-            "--no-launch-profile",
-            "--"
+            "--no-launch-profile"
         };
+        if (!build)
+        {
+            arguments.Add("--no-build");
+        }
+
+        arguments.Add("--");
         if (item.Port is not null)
         {
             arguments.Add("--urls");
@@ -189,14 +232,14 @@ public sealed class ServiceManager : IAsyncDisposable
             processes[item.Id] = managed;
             WritePid(item.Id, process.Id);
             managed.Write($"[workbench] Started PID {process.Id}.");
-            return Task.FromResult(true);
+            return true;
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Could not start service {ServiceId}", item.Id);
             managed.Write($"[workbench] Start failed: {exception.Message}");
             managed.Dispose();
-            return Task.FromResult(false);
+            return false;
         }
     }
 
@@ -287,6 +330,7 @@ public sealed class ServiceManager : IAsyncDisposable
         }
 
         processes.Clear();
+        sharedProjectGate.Dispose();
         GC.SuppressFinalize(this);
     }
 

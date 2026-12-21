@@ -55,7 +55,7 @@ The workbench has its own repository because it creates branches and worktrees i
 
 - The workbench hides entries whose project does not exist in the current Roulette state. This way, one catalog fits every Git state.
 - Services always run from the main Roulette checkout, never from a worktree. The fixed ports allow only one instance per service.
-- Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the fixed arguments of the entry.
+- Start with `dotnet run --project <project> --no-launch-profile -- --urls http://localhost:<port>`, plus the fixed arguments of the entry. Entries that share a project, such as the NPC profiles, build it one after another first and then start with `--no-build` (FIX-08).
 - Stop ends the whole process tree (`Process.Kill(entireProcessTree: true)`) for the selected service. Services are not auto-stopped when the Workbench process exits.
 - `Ctrl+C` in the Workbench terminal does not end the services (FIX-08). On macOS and Linux, a shell with `trap` starts them. On Windows, they get their own hidden console.
 - The Workbench persists service PIDs under `runtime/services/<id>.pid` and re-attaches to still-running processes on restart.
