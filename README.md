@@ -2,6 +2,8 @@
 
 A local web app that takes a change from a written spec to a merged branch, with Claude Code doing the implementation and a person making the decisions. It works on the [roulette](https://github.com/rphki/roulette) repo, a play-money game built with .NET 10.
 
+![The Development tab: a ticket with all checks passed, waiting for a person to merge it](docs/development.png)
+
 ## What it does
 
 **Development** shows one card per open ticket with five stations:
