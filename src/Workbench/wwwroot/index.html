@@ -662,9 +662,25 @@
     }
 
     async function startScan(kind) {
+      await startOrWatchRun(`/api/scans/${kind}`, 'This scan is already running.');
+    }
+
+    // The server answers 409 with the active run when one of the same kind is still running.
+    async function startOrWatchRun(url, runningMessage, onDone) {
       try {
-        const run = await request(`/api/scans/${kind}`, { method: 'POST' });
-        watchRun(run);
+        const response = await fetch(url, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        const text = await response.text();
+        const run = text ? JSON.parse(text) : null;
+        const alreadyRunning = response.status === 409 && run?.id;
+        if (!response.ok && !alreadyRunning) {
+          throw new Error(run?.error || run?.message || `${response.status} ${response.statusText}`);
+        }
+        watchRun(run, onDone);
+        if (alreadyRunning) toast(runningMessage);
       } catch (error) { toast(error.message, true); }
     }
 
@@ -1177,21 +1193,10 @@
     }
 
     async function triage(kind) {
-      try {
-        const response = await fetch(`/api/scans/${kind}/triage`, {
-          method: 'POST',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' }
-        });
-        const run = await response.json();
-        if (response.status === 409 && run?.id) {
-          watchRun(run, () => refreshDevelopment());
-          toast('This triage is already running.');
-          return;
-        }
-        if (!response.ok) throw new Error(run?.error || `${response.status} ${response.statusText}`);
-        watchRun(run, () => refreshDevelopment());
-      } catch (error) { toast(error.message, true); }
+      await startOrWatchRun(
+        `/api/scans/${kind}/triage`,
+        'This triage is already running.',
+        () => refreshDevelopment());
     }
 
     async function loadRepoWarning() {
