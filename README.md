@@ -45,3 +45,9 @@ Open `http://localhost:5100`. Stop with `Ctrl+C`.
 
 Start Game.Api from Operations before a real ZAP baseline scan. Use `FIX-00` to
 smoke-test implementation, pipeline, review, and rejection without a CS ticket.
+
+## Checks on GitHub
+
+The `checks` workflow builds and checks the repo on Linux and Windows. It never
+runs on a push. Start it in the Actions tab with "Run workflow" or with
+`gh workflow run checks.yml`. It also runs when a release is published.

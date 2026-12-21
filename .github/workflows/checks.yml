@@ -1,0 +1,29 @@
+name: checks
+
+# Runs only on demand (Actions tab, "Run workflow") or when a release is published.
+# There is no push or pull request trigger on purpose.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build
+      - name: Check formatting
+        run: dotnet format --verify-no-changes
