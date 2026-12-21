@@ -655,10 +655,7 @@
     }
 
     async function startAction(action) {
-      try {
-        const run = await request(`/api/actions/${action}`, { method: 'POST' });
-        watchRun(run);
-      } catch (error) { toast(error.message, true); }
+      await startOrWatchRun(`/api/actions/${action}`, `This ${action} run is already running.`);
     }
 
     async function startScan(kind) {
