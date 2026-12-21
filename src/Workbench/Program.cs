@@ -1,9 +1,18 @@
 using System.Text;
+using Microsoft.Extensions.Options;
 using Workbench;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.Configure<RouletteOptions>(
-    builder.Configuration.GetSection(RouletteOptions.SectionName));
+var repoRoot = RoulettePaths.FindRepoRoot();
+var rouletteSection = builder.Configuration.GetSection(RouletteOptions.SectionName);
+builder.Services.Configure<RouletteOptions>(rouletteSection);
+builder.Services.PostConfigure<RouletteOptions>(options =>
+{
+    options.RepoPath = RoulettePaths.Resolve(
+        repoRoot, options.RepoPath, RoulettePaths.DefaultRepoPath);
+    options.WorktreesPath = RoulettePaths.Resolve(
+        repoRoot, options.WorktreesPath, RoulettePaths.DefaultWorktreesPath);
+});
 builder.Services.AddHttpClient();
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<RunManager>();
@@ -17,6 +26,19 @@ var app = builder.Build();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapHealthChecks("/health");
+
+app.MapGet("/api/repo", (IOptions<RouletteOptions> options) =>
+{
+    var repoPath = options.Value.RepoPath;
+    var isGitRepo = RoulettePaths.IsGitRepository(repoPath);
+    return Results.Ok(new
+    {
+        repoPath,
+        worktreesPath = options.Value.WorktreesPath,
+        exists = Directory.Exists(repoPath),
+        isGitRepo
+    });
+});
 
 app.MapGet("/api/permissions", () => Results.Ok(new Dictionary<string, PermissionProfile>
 {

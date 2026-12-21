@@ -6,8 +6,8 @@ public sealed class RouletteOptions
 {
     public const string SectionName = "Roulette";
 
-    public required string RepoPath { get; init; }
-    public required string WorktreesPath { get; init; }
+    public required string RepoPath { get; set; }
+    public required string WorktreesPath { get; set; }
 }
 
 public sealed record ServiceDefinition(

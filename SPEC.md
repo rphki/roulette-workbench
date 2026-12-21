@@ -22,7 +22,7 @@ roulette-worktrees/    worktrees of merge requests, created by the workbench
 workbench/             this app, its own Git repository
 ```
 
-The workbench has its own repository because it creates branches and worktrees in the Roulette repo and merges them. The path to the Roulette repo is in `appsettings.json` under `Roulette:RepoPath`.
+The workbench has its own repository because it creates branches and worktrees in the Roulette repo and merges them. The path to the Roulette repo is in `appsettings.json` under `Roulette:RepoPath`. It defaults to `../roulette`, a sibling folder of this repo, resolved against the Workbench repo folder. Absolute paths and the `Roulette__RepoPath` environment variable also work.
 
 ## Technology
 

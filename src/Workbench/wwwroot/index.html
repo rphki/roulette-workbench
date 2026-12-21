@@ -359,6 +359,7 @@
   </header>
 
   <main>
+    <div id="repo-warning" class="notice hidden"></div>
     <section id="operations" class="tab active">
       <div class="toolbar">
         <button class="primary" onclick="serviceAction('start-all')">Start all</button>
@@ -1193,6 +1194,25 @@
       } catch (error) { toast(error.message, true); }
     }
 
+    async function loadRepoWarning() {
+      try {
+        const repo = await request('/api/repo');
+        const warning = document.getElementById('repo-warning');
+        if (repo.isGitRepo) {
+          warning.classList.add('hidden');
+          return;
+        }
+        const reason = repo.exists
+          ? 'is not a Git repository'
+          : 'does not exist';
+        warning.textContent = `The Roulette repo at ${repo.repoPath} ${reason}. Set Roulette:RepoPath in appsettings.json or the Roulette__RepoPath environment variable to your Roulette checkout.`;
+        warning.classList.remove('hidden');
+      } catch {
+        // The page stays usable without the warning.
+      }
+    }
+
+    loadRepoWarning();
     connectOperations();
     Promise.all([loadServices(), loadPermissions(), loadWorkflow()])
       .then(() => loadDevelopment())
