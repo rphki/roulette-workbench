@@ -1,13 +1,13 @@
 # FIX-02 · Make Operations UI usable
 
-## Fehlermeldung
+## Bug report
 
 - NPC cards show `stopped` while the log pane keeps scrolling.
 - Stop on APIs appears to do nothing.
 - The Operations tab freezes; the browser console stays empty.
 - Status and log disagree (e.g. `healthy` while the log ends with exit 134).
 
-## Analyse
+## Analysis
 
 WB-05 requires the last log lines plus live updates. The implementation streams each
 `runtime/services/<id>.log` from byte 0 forever over SSE. Multi-megabyte NPC logs
@@ -17,7 +17,7 @@ in-memory process handle and skips work when that handle looks exited, so orphan
 on the port can survive and the Stop button can be disabled while a port is still
 busy.
 
-## Lösung
+## Solution
 
 - Service SSE starts at a tail of the last lines, then streams only new bytes.
 - Operations refreshes status in place and keeps the log `<pre>` elements.

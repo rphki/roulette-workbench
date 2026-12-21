@@ -1,13 +1,13 @@
 # FIX-03 · Operations status stays on the open page
 
-## Fehlermeldung
+## Bug report
 
 - Start and Stop succeed, but the open Operations tab keeps the old status.
 - The new status appears only after the tab is closed and the Workbench is opened again.
 - A service that becomes healthy stays on `running`.
 - The log pane can still move while the status badge does not.
 
-## Analyse
+## Analysis
 
 Each service opens its own SSE connection to `/api/services/<id>/events` and keeps it
 for the life of the tab. The catalog has six services, and all six projects exist.
@@ -25,7 +25,7 @@ then freezes again.
 returns 200. The same blocked fetch hides that transition. The click also waits
 up to 800 ms and then asks once, so the page has no in-between state of its own.
 
-## Lösung
+## Solution
 
 - One SSE stream, `GET /api/operations/events`, carries status snapshots and log
   lines for every service. The per-service event endpoint is removed.

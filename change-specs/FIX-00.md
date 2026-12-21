@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This tiny, non-product ticket verifies branch, worktree, pipeline, review, and reject behavior without depending on a course CS ticket.
+This tiny, non-product ticket verifies branch, worktree, pipeline, review, and reject behavior without depending on a CS ticket.
 
 ## Change
 

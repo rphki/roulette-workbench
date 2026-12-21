@@ -1,34 +1,34 @@
 # FIX-04 · Development lists Roulette tickets
 
-## Fehlermeldung
+## Bug report
 
-- Der Tab Development zeigt die Tickets aus `workbench/change-specs/` (`WB-*`, `FIX-*`).
-- Angezeigt werden sollen die Tickets aus dem Roulette-Repo (`CS-*` und dort liegende `FIX-*`).
+- The Development tab shows the tickets from `workbench/change-specs/` (`WB-*`, `FIX-*`).
+- It should show the tickets from the Roulette repo (`CS-*` and the `FIX-*` stored there).
 
-## Analyse
+## Analysis
 
-`SpecManager` löst `change-specs/` relativ zum Workbench-Content-Root auf
-(`src/Workbench/../..`). Das ist das Workbench-Repo. `Roulette:RepoPath` wird
-für Build, Test, Services und Merge Requests benutzt, nicht für die Spec-Liste.
-Implementieren und Spec-Freigabe lesen dieselbe Datei, deshalb würde ein reiner
-Anzeige-Filter die falschen Tickets trotzdem umsetzen. Scan-Triage schreibt
-`FIX-nn.md` in denselben Workbench-Ordner, also ebenfalls unsichtbar, sobald
-die Liste auf Roulette zeigt.
+`SpecManager` resolves `change-specs/` relative to the Workbench content root
+(`src/Workbench/../..`). That is the Workbench repo. `Roulette:RepoPath` is used
+for build, tests, services and merge requests, but not for the spec list.
+Implementation and spec approval read the same file, so a filter in the display
+alone would still implement the wrong tickets. Scan triage writes `FIX-nn.md` to
+the same Workbench folder, so those tickets would also be invisible as soon as
+the list points to Roulette.
 
-## Lösung
+## Solution
 
-- Die Development-Liste, das Öffnen einer Spec und „Implement“ lesen
+- The Development list, opening a spec and “Implement” read
   `<Roulette:RepoPath>/change-specs/*.md`.
-- Spec-Freigaben bleiben unter `workbench/runtime/spec-approvals/`.
-- Triage nummeriert und schreibt `FIX-nn.md` in den Roulette-Ordner, damit das
-  neue Ticket in derselben Liste erscheint und implementiert werden kann.
-- `workbench/change-specs/` bleibt der Ort für Tickets an der Workbench selbst.
+- Spec approvals stay under `workbench/runtime/spec-approvals/`.
+- Triage numbers and writes `FIX-nn.md` in the Roulette folder, so that the new
+  ticket appears in the same list and can be implemented.
+- `workbench/change-specs/` stays the place for tickets on the Workbench itself.
 
 ## Acceptance
 
-- Development zeigt die Markdown-Dateien aus dem Roulette-`change-specs/`-Ordner,
-  darunter die `CS-*`-Tickets, und keine `WB-*`-Dateien.
-- „Implement“ kopiert die Roulette-Spec in den Worktree.
-- Ein neues Triage-`FIX-nn` landet in Roulette `change-specs/` und taucht in
-  der Liste auf.
-- Workbench-Tickets unter `workbench/change-specs/` bleiben dort.
+- Development shows the Markdown files from the Roulette `change-specs/` folder,
+  including the `CS-*` tickets, and no `WB-*` files.
+- “Implement” copies the Roulette spec into the worktree.
+- A new triage `FIX-nn` is written to the Roulette `change-specs/` folder and
+  appears in the list.
+- Workbench tickets under `workbench/change-specs/` stay there.

@@ -1,22 +1,22 @@
 # FIX-06 · Triage shows its run
 
-## Fehlermeldung
+## Bug report
 
-- Ein Klick auf „Triage Semgrep → FIX“ oder „Triage ZAP → FIX“ verändert die Seite nicht, solange Claude den Report liest.
-- Das Log entsteht unter `runtime/scans/`, wird aber nicht angezeigt. Ein zweiter Klick startet einen weiteren Lauf in dieselbe Datei.
+- A click on “Triage Semgrep → FIX” or “Triage ZAP → FIX” does not change the page while Claude reads the report.
+- The log is written under `runtime/scans/` but is not shown. A second click starts another run that writes to the same file.
 
-## Analyse
+## Analysis
 
-`POST /api/scans/{kind}/triage` schreibt die `FIX`-Spec erst, wenn Claude beendet ist, und gibt erst dann `{ id, path }` zurück. Die Seite zeigt Toast und Ticketliste nur nach dieser Antwort. Build, Tests und die Scan-Läufe legen dagegen sofort einen Run an und streamen `run.log` in die Karte.
+`POST /api/scans/{kind}/triage` writes the `FIX` spec only when Claude has finished, and only then returns `{ id, path }`. The page shows the toast and the ticket list only after this response. Build, tests and the scan runs, in contrast, create a run immediately and stream `run.log` into the card.
 
-## Lösung
+## Solution
 
-- Triage startet wie ein Scan einen Run und antwortet sofort mit der Run-ID. Ein zweiter Klick derselben Art, während der Lauf `running` ist, startet keinen weiteren.
-- Die Karte streamt `runtime/scans/<id>/run.log`: gewählter Report, Claude-Aufruf, Ausgabe, und am Ende die geschriebene Spec.
-- Nach `done` zeigt die Seite Erfolg oder Fehler und lädt die Ticketliste neu.
+- Triage starts a run like a scan does and immediately responds with the run ID. A second click of the same kind while the run is `running` does not start another one.
+- The card streams `runtime/scans/<id>/run.log`: the selected report, the Claude call, the output, and at the end the written spec.
+- After `done`, the page shows success or failure and reloads the ticket list.
 
 ## Acceptance
 
-- Nach dem Klick erscheint die Lauf-Karte mit Status `running` und den ersten Logzeilen, bevor Claude fertig ist.
-- Am Ende steht der Status `succeeded` oder `failed`, und ein neues Roulette-`FIX-nn` erscheint in der Liste, wenn die Spec geschrieben wurde.
-- Ein zweiter Klick während des Laufs startet keinen zweiten Triage-Lauf derselben Art.
+- After the click, the run card appears with the status `running` and the first log lines before Claude has finished.
+- At the end, the status is `succeeded` or `failed`, and a new Roulette `FIX-nn` appears in the list if the spec was written.
+- A second click during the run does not start a second triage run of the same kind.

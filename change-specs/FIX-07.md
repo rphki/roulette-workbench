@@ -1,36 +1,36 @@
 # FIX-07 · Repo paths without a local Mac folder
 
-## Fehlermeldung
+## Bug report
 
-- Nach dem Klonen auf einem anderen Rechner findet die Workbench Roulette nicht. Tickets, Merge Requests, Dienste und Scans scheitern.
-- Unter Windows ist der Pfad `/Users/me/...` kein gültiger Ordner. Die Workbench legt Worktrees unter einem falschen Pfad an oder bricht ab.
+- After cloning on another machine, the Workbench does not find Roulette. Tickets, merge requests, services and scans fail.
+- On Windows, the path `/Users/me/...` is not a valid folder. The Workbench creates worktrees under a wrong path or stops with an error.
 
-## Analyse
+## Analysis
 
-`src/Workbench/appsettings.json` setzt `Roulette:RepoPath` und `Roulette:WorktreesPath` auf absolute Pfade des Trainer-Rechners:
+`src/Workbench/appsettings.json` sets `Roulette:RepoPath` and `Roulette:WorktreesPath` to absolute paths on the machine of the developer:
 
 ```json
 "RepoPath": "/Users/me/workspace/roulette",
 "WorktreesPath": "/Users/me/workspace/roulette-worktrees"
 ```
 
-`README.md` nennt dieselben Pfade als „checked-in configuration“. `RouletteOptions` übernimmt die Werte unverändert. `MergeRequestManager`, `ServiceManager` und `ScanManager` verwenden sie direkt als Arbeitsverzeichnis.
+`README.md` names the same paths as the “checked-in configuration”. `RouletteOptions` takes the values unchanged. `MergeRequestManager`, `ServiceManager` and `ScanManager` use them directly as the working directory.
 
-Workbench und Roulette liegen im Kurs als Geschwister-Ordner nebeneinander: `<kurs>/workbench` und `<kurs>/roulette`.
+Workbench and Roulette are sibling folders: `<workspace>/workbench` and `<workspace>/roulette`.
 
-## Lösung
+## Solution
 
-- `appsettings.json` setzt relative Standardwerte: `RepoPath` = `../roulette`, `WorktreesPath` = `../roulette-worktrees`.
-- Relative Pfade werden beim Start gegen das Workbench-Repo aufgelöst, den Ordner mit `Workbench.slnx`, unabhängig vom aktuellen Arbeitsverzeichnis. Danach gelten überall nur noch absolute, normalisierte Pfade.
-- Ein absoluter Pfad in der Konfiguration bleibt erlaubt, ebenso die Umgebungsvariablen `Roulette__RepoPath` und `Roulette__WorktreesPath`.
-- Fehlt `RepoPath` oder ist es kein Git-Repo, zeigt die Seite das mit dem aufgelösten Pfad an, statt bei der ersten Aktion zu scheitern.
-- `README.md` beschreibt die Geschwister-Ordner und wie ein anderer Pfad gesetzt wird. Kein persönlicher Pfad im Repo.
+- `appsettings.json` sets relative defaults: `RepoPath` = `../roulette`, `WorktreesPath` = `../roulette-worktrees`.
+- Relative paths are resolved at startup against the Workbench repo, the folder with `Workbench.slnx`, independent of the current working directory. After that, only absolute, normalized paths are used everywhere.
+- An absolute path in the configuration is still allowed, and so are the environment variables `Roulette__RepoPath` and `Roulette__WorktreesPath`.
+- If `RepoPath` is missing or is not a Git repo, the page shows this with the resolved path instead of failing on the first action.
+- `README.md` describes the sibling folders and how to set another path. The repo contains no personal path.
 
 ## Acceptance
 
-- `grep -r "/Users/" .` im Workbench-Repo findet nichts außerhalb von `runtime/`.
-- Mit `workbench` und `roulette` als Geschwister-Ordnern startet die Workbench ohne Änderung der Konfiguration, unter macOS und Windows, aus dem Repo-Ordner und aus `src/Workbench` heraus.
-- Ein Merge Request legt seinen Worktree unter `../roulette-worktrees/<id>` an.
-- Mit `Roulette__RepoPath` auf einen anderen Ordner arbeitet die Workbench auf diesem Ordner.
-- Ein falscher `RepoPath` erscheint als Hinweis auf der Seite mit dem aufgelösten Pfad.
-- Build und Tests laufen grün.
+- Outside `runtime/` and this spec, `grep -r "/Users/" .` finds nothing in the Workbench repo.
+- With `workbench` and `roulette` as sibling folders, the Workbench starts without a configuration change, on macOS and Windows, from the repo folder and from `src/Workbench`.
+- A merge request creates its worktree under `../roulette-worktrees/<id>`.
+- With `Roulette__RepoPath` set to another folder, the Workbench works on that folder.
+- A wrong `RepoPath` appears as a notice on the page with the resolved path.
+- Build and tests pass.

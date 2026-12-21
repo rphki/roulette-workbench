@@ -1,27 +1,27 @@
 # FIX-05 · A finished merge request leaves the list
 
-## Fehlermeldung
+## Bug report
 
-- Nach erfolgreichem Approve bleibt die Zeile stehen. Review, Update from main und Reject sind weiter klickbar.
-- Update from main auf dieser Zeile setzt den Status auf `conflict`, obwohl der Worktree und der Branch schon entfernt sind.
-- Die Meldung lautet „Claude could not resolve every merge conflict.“ Im Log steht, dass das Arbeitsverzeichnis nicht mehr existiert.
+- After a successful Approve, the row stays. Review, Update from main and Reject can still be clicked.
+- Update from main on this row sets the status to `conflict`, although the worktree and the branch are already removed.
+- The message is “Claude could not resolve every merge conflict.” The log says that the working directory no longer exists.
 
-## Analyse
+## Analysis
 
-Approve mergt `mr/<id>` nach `main`, setzt den Status auf `merged` und löscht Worktree und Branch. Die Datei `runtime/mrs/<id>.json` und der Eintrag im Speicher bleiben. Die Seite listet jeden gespeicherten Stand und sperrt nur Approve, solange die Pipeline nicht grün ist.
+Approve merges `mr/<id>` into `main`, sets the status to `merged`, and deletes the worktree and the branch. The file `runtime/mrs/<id>.json` and the entry in memory stay. The page lists every stored state and disables only Approve while the pipeline is not green.
 
-Ein späteres Update from main startet `git merge main` in dem gelöschten Worktree. Der Start scheitert mit Exit-Code 127. Jeder Exit-Code ungleich 0 gilt als Konflikt und wird an Claude übergeben. Claude startet im selben fehlenden Verzeichnis, scheitert ebenfalls, und der Stand `merged` wird mit `conflict` überschrieben.
+A later Update from main starts `git merge main` in the deleted worktree. The start fails with exit code 127. Every exit code other than 0 counts as a conflict and is passed to Claude. Claude starts in the same missing directory and also fails, and `conflict` overwrites the state `merged`.
 
-## Lösung
+## Solution
 
-- Approve und Reject entfernen den Merge Request aus dem Speicher und löschen `runtime/mrs/<id>.json` samt Log-Ordner, zusammen mit Worktree und Branch.
-- Ein gespeicherter Stand `merged` oder `rejected` wird beim Start nicht wieder geladen.
-- Review, Update from main und Reject sind gesperrt, wenn der Status schon `merged` oder `rejected` ist oder der Worktree fehlt. Dieselbe Prüfung gilt in der API.
-- Update from main ruft Claude nur, wenn der Merge ungemergte Dateien hinterlässt. Ein fehlendes Verzeichnis oder ein anderer Abbruch vor einem Konflikt setzt `failed` und nennt das Log.
+- Approve and Reject remove the merge request from memory and delete `runtime/mrs/<id>.json` with its log folder, together with the worktree and the branch.
+- A stored state `merged` or `rejected` is not loaded again at startup.
+- Review, Update from main and Reject are disabled when the status is already `merged` or `rejected`, or when the worktree is missing. The API applies the same check.
+- Update from main calls Claude only when the merge leaves unmerged files. A missing directory, or any other failure before a conflict, sets `failed` and names the log.
 
 ## Acceptance
 
-- Nach Approve ist die Änderung auf `main`, Worktree und Branch sind weg, und die Zeile verschwindet ohne Neuladen der ganzen App.
-- Nach Reject gilt dasselbe für die Zeile, ohne Merge nach `main`.
-- Ein Klick auf Update from main für einen schon entfernten Worktree setzt keinen `conflict` und startet Claude nicht.
-- Ein echter Merge-Konflikt mit ungemergten Dateien geht weiter an Claude.
+- After Approve, the change is on `main`, the worktree and branch are gone, and the row disappears without reloading the whole app.
+- After Reject, the same applies to the row, without a merge into `main`.
+- A click on Update from main for a worktree that is already removed does not set `conflict` and does not start Claude.
+- A real merge conflict with unmerged files still goes to Claude.

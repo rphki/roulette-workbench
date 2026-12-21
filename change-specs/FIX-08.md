@@ -1,14 +1,14 @@
 # FIX-08 · Services and pipeline start on Windows
 
-## Fehlermeldung
+## Bug report
 
-- Unter Windows startet kein Dienst. Im Dienst-Log steht „Start failed“, weil `/bin/sh` nicht existiert.
-- Stop und Restart lassen einen Dienst auf seinem Port weiterlaufen. `lsof` gibt es unter Windows nicht.
-- Die Pipeline eines Merge Requests ruft `bash ci/check.sh`. Unter Windows findet sie keine Bash oder die WSL-Bash aus `C:\Windows\System32`, die Windows-Pfade und das Windows-`dotnet` nicht kennt.
+- On Windows, no service starts. The service log says “Start failed” because `/bin/sh` does not exist.
+- Stop and Restart leave a service running on its port. `lsof` does not exist on Windows.
+- The pipeline of a merge request calls `bash ci/check.sh`. On Windows it finds no Bash, or the WSL Bash from `C:\Windows\System32`, which does not know Windows paths or the Windows `dotnet`.
 
-## Analyse
+## Analysis
 
-`ServiceManager.StartAsync` startet jeden Dienst über eine Shell:
+`ServiceManager.StartAsync` starts every service through a shell:
 
 ```csharp
 var startInfo = new ProcessStartInfo("/bin/sh") { ... };
@@ -16,25 +16,25 @@ startInfo.ArgumentList.Add("-c");
 startInfo.ArgumentList.Add("trap '' INT HUP TERM; exec dotnet \"$@\"");
 ```
 
-Die Shell dient nur dazu, `INT`, `HUP` und `TERM` zu ignorieren. Ein `Ctrl+C` im Terminal der Workbench beendet so die Dienste nicht mit. Die Workbench findet laufende Dienste beim nächsten Start über ihre PID-Datei wieder.
+The only purpose of the shell is to ignore `INT`, `HUP` and `TERM`. This way, `Ctrl+C` in the Workbench terminal does not end the services. On its next start, the Workbench finds running services again through their PID files.
 
-`ServiceManager.KillListenersOnPortAsync` sucht Prozesse auf einem Port mit `lsof -nP -iTCP:<port> -sTCP:LISTEN -t`.
+`ServiceManager.KillListenersOnPortAsync` finds processes on a port with `lsof -nP -iTCP:<port> -sTCP:LISTEN -t`.
 
-`MergeRequestManager` ruft `ProcessRunner.RunAsync("bash", ["ci/check.sh", ...])`. Unter Windows ist Bash nur mit Git for Windows vorhanden. Welche `bash.exe` gewinnt, hängt von der Reihenfolge in `PATH` ab. `ProcessRunner.FindExecutable` prüft nur den Namen ohne `.exe`.
+`MergeRequestManager` calls `ProcessRunner.RunAsync("bash", ["ci/check.sh", ...])`. On Windows, Bash is available only with Git for Windows. Which `bash.exe` wins depends on the order in `PATH`. `ProcessRunner.FindExecutable` checks only the name without `.exe`.
 
-## Lösung
+## Solution
 
-- Unter Windows startet `ServiceManager` direkt `dotnet` mit denselben Argumenten. `CreateNoWindow` trennt den Dienst von der Konsole der Workbench, `Ctrl+C` erreicht ihn so nicht. Unter macOS und Linux bleibt der Start über `/bin/sh` mit `trap`.
-- Unter Windows sucht `KillListenersOnPortAsync` den Prozess auf dem Port ohne `lsof`, etwa über `netstat -ano` oder `Get-NetTCPConnection`. Unter macOS und Linux bleibt `lsof`.
-- `ProcessRunner.FindExecutable` berücksichtigt unter Windows die Endungen aus `PATHEXT`.
-- Die Pipeline ermittelt die Bash einmal beim Start. Unter Windows nimmt sie zuerst die Bash von Git for Windows (`<Git>\bin\bash.exe`, gefunden über `git.exe` in `PATH`) und nie `C:\Windows\System32\bash.exe`. Fehlt eine passende Bash, zeigt die Pipeline das als roten Schritt mit klarer Meldung.
-- `README.md` nennt Git for Windows als Voraussetzung unter Windows.
+- On Windows, `ServiceManager` starts `dotnet` directly with the same arguments. `CreateNoWindow` separates the service from the Workbench console, so `Ctrl+C` does not reach it. On macOS and Linux, services still start through `/bin/sh` with `trap`.
+- On Windows, `KillListenersOnPortAsync` finds the process on the port without `lsof`, for example with `netstat -ano` or `Get-NetTCPConnection`. macOS and Linux keep `lsof`.
+- On Windows, `ProcessRunner.FindExecutable` takes the extensions from `PATHEXT` into account.
+- The pipeline determines the Bash once at startup. On Windows it first takes the Bash from Git for Windows (`<Git>\bin\bash.exe`, found through `git.exe` in `PATH`) and never `C:\Windows\System32\bash.exe`. If no suitable Bash exists, the pipeline shows this as a red step with a clear message.
+- `README.md` names Git for Windows as a prerequisite on Windows.
 
 ## Acceptance
 
-- Unter Windows startet, stoppt und startet „Start all“ alle Dienste aus `services.json`. Jeder Dienst antwortet auf `GET /health`.
-- Nach Stop ist der Port frei, auch wenn der Dienst vor einem Neustart der Workbench gestartet wurde.
-- `Ctrl+C` im Terminal der Workbench beendet die Dienste nicht, unter Windows und macOS. Nach dem Neustart zeigt die Workbench sie als laufend.
-- Die Pipeline eines Merge Requests läuft unter Windows mit Git Bash bis grün.
-- Ohne Git Bash zeigt die Pipeline einen roten Schritt mit der Meldung, welche Bash fehlt.
-- Unter macOS verhält sich alles wie vorher. Build und Tests laufen grün.
+- On Windows, all services from `services.json` can be started, stopped, and started with “Start all”. Each service responds to `GET /health`.
+- After Stop, the port is free, even if the service was started before a restart of the Workbench.
+- `Ctrl+C` in the Workbench terminal does not end the services, on Windows and macOS. After the restart, the Workbench shows them as running.
+- The pipeline of a merge request runs to green on Windows with Git Bash.
+- Without Git Bash, the pipeline shows a red step with a message that says which Bash is missing.
+- On macOS, everything behaves as before. Build and tests pass.

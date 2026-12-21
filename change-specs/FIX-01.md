@@ -1,59 +1,57 @@
 # FIX-01 · Services stop unexpectedly after start
 
-## Fehlermeldung
+## Bug report
 
-Beim Start aus der Workbench erscheinen in den Service-Logs sofort oder kurz darauf
-folgende Muster:
+When services are started from the Workbench, their logs show these patterns
+immediately or shortly afterwards:
 
 - `[workbench] Process exited with code 0.`
 - `[workbench] Process exited with code 137.`
 - `[workbench] Stopped.`
-- Für `Game.Api` zusätzlich:
+- For `Game.Api` also:
   `Failed to bind to address http://127.0.0.1:5101: address already in use.`
-- Letzte sichtbare Fachlogzeile vor dem Stop war z. B.:
+- The last visible application log line before the stop was, for example:
   `PlayerId=npc-bold-2 Decision=duplicate LedgerEntryId=stake:...`
 
-## Analyse
+## Analysis
 
-Das Verhalten entsteht aus drei kombinierten Ursachen:
+Three causes combine:
 
-1. Service-Prozesse laufen im gleichen Signal-Kontext wie die Workbench.
-   Wenn die Workbench durch IDE-Stop, Ctrl+C oder Neustart endet, fahren die
-   Child-Prozesse geordnet herunter und schreiben Exit-Code `0`.
-2. Zusätzlich ruft die Workbench beim eigenen Shutdown `StopAllAsync` auf und
-   beendet bekannte Prozesse per `Kill(entireProcessTree: true)`. Das erzeugt
-   Exit-Code `137` und die Zeile `[workbench] Stopped.`.
-3. Logdateien werden bei neuen Starts ersetzt, während alte Writer noch an
-   früheren Positionen schreiben können. Dadurch entstehen NUL-Lücken und
-   vermischte Ausgabe. Der SSE-Reader erkennt Truncate nicht robust und zeigt
-   dadurch veraltete Zustände.
+1. Service processes run in the same signal context as the Workbench. When the
+   Workbench ends through an IDE stop, Ctrl+C or a restart, the child processes
+   shut down cleanly and write exit code `0`.
+2. The Workbench also calls `StopAllAsync` during its own shutdown and ends known
+   processes with `Kill(entireProcessTree: true)`. This produces exit code `137`
+   and the line `[workbench] Stopped.`.
+3. Log files are replaced on a new start while old writers can still write at
+   earlier positions. This causes NUL gaps and mixed output. The SSE reader does
+   not detect truncation reliably and therefore shows outdated states.
 
-## Lösung
+## Solution
 
-Die Workbench entkoppelt Service-Lifetime vom eigenen Prozess und verbessert das
-Log-/Status-Handling:
+The Workbench separates the lifetime of the services from its own process and
+improves log and status handling:
 
-- Services laufen nach `Start` weiter, bis `Stop`, `Stop all` oder `Restart`
-  explizit ausgelöst wird.
-- Kein automatisches `StopAll` mehr beim Workbench-Shutdown.
-- Für jeden Service wird eine PID-Datei in `runtime/services/<id>.pid` geführt.
-  Beim Workbench-Start werden laufende Prozesse aus PID-Dateien wieder
-  angebunden.
-- Vor jedem Start wird geprüft, ob der Port schon belegt ist. Falls belegt und
-  nicht der bekannte Service-Prozess, wird der Start mit klarer Fehlermeldung
-  abgelehnt.
-- Pro Service existiert nur ein aktiver Log-Writer. Beim Ersetzen/Neustarten
-  werden alte Handles sauber geschlossen.
-- SSE-Streaming erkennt Datei-Reset/Truncate und sendet ein `reset`-Event, damit
-  die UI den Log-Buffer zurücksetzt.
+- Services keep running after `Start` until `Stop`, `Stop all` or `Restart` is
+  triggered explicitly.
+- The Workbench no longer runs `StopAll` automatically when it shuts down.
+- Each service has a PID file in `runtime/services/<id>.pid`. When the Workbench
+  starts, it reattaches to running processes through their PID files.
+- Before each start, the Workbench checks whether the port is already in use. If
+  another process than the known service holds it, the start is rejected with a
+  clear error message.
+- Each service has only one active log writer. Old handles are closed cleanly on
+  replace or restart.
+- SSE streaming detects a file reset or truncation and sends a `reset` event, so
+  that the UI clears its log buffer.
 
 ## Acceptance
 
-- Nach `Start`/`Start all` bleiben gestartete Services aktiv, auch wenn die
-  Workbench beendet und neu geöffnet wird.
-- `Stop`, `Stop all` und `Restart` beenden nur die jeweils adressierten
-  Service-Prozesse.
-- Bei belegtem Port wird kein zweiter Prozess gestartet; die Ursache steht im
-  Service-Log und als API-Fehler.
-- Service-Status zeigt laufende, via PID wieder angebundene Prozesse korrekt.
-- Loganzeige zeigt bei neuem Start keine alten vermischten Zeilen mehr.
+- After `Start` or `Start all`, started services stay active even when the
+  Workbench is closed and opened again.
+- `Stop`, `Stop all` and `Restart` end only the service processes they address.
+- If the port is in use, no second process starts. The cause is in the service
+  log and in the API error.
+- The service status correctly shows running processes that were reattached
+  through their PID.
+- After a new start, the log view no longer shows old, mixed lines.
