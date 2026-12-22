@@ -167,6 +167,10 @@ Open `http://localhost:5100`. Click “Start all” in Operations, then open the
 
 `ci/smoke.sh` tests the Workbench itself: it starts and stops all services, takes a ticket to the merge and lets a triage write one, with a stand-in for Claude Code and Semgrep. On GitHub, the `checks` workflow runs build, formatting and this smoke test on Linux and Windows. It starts on demand (`gh workflow run checks.yml`) or when a release is published, never on a push.
 
+## Use it as your own
+
+This is a playground I prepared for you to take and use. Clone or fork it and change whatever you like in your own copy. I do not take code contributions here. If you find a bug, you are welcome to open an issue.
+
 ## License
 
 [MIT](LICENSE)
