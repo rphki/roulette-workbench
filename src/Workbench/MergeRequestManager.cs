@@ -559,6 +559,7 @@ public sealed class MergeRequestManager
             {fix.Acceptance}
 
             """;
+        text = LocalPaths.Remove(text, state.WorktreePath, options.RepoPath);
         var directory = Path.Combine(state.WorktreePath, "change-specs");
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, $"{id}.md"), text);

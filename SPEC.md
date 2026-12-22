@@ -94,6 +94,12 @@ The Workbench implements the base behavior plus the WB changes below:
 - ZAP triage (WB-14) and Semgrep triage (WB-17) ask Claude to read the latest
   report and the Roulette code and to accept or reject each finding with a
   reason. The Workbench writes one `FIX-nn.md` per finding Claude wants fixed.
+  The source line names the scan run, for example
+  `20261222-032750367-semgrep`, or “bundled sample report”. The report itself
+  stays in `runtime/scans/<run>/` and is not part of any repo.
+- Tickets contain no local paths, because they are committed to the Roulette
+  repo (FIX-10). Paths inside the repo become relative, the home folder
+  becomes `~`. Roulette does not know where the Workbench is.
   The ticket text is Claude’s: what is wrong, the evidence, the change, and
   acceptance criteria that name a regression test. Rejected findings stay in
   the run log. If the Claude CLI is missing or exits without a decision, that

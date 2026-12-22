@@ -152,13 +152,14 @@ public sealed class ScanManager(
         string sourceLabel,
         Func<string, string, string, string> fallbackSpec)
     {
+        var reportName = LocalPaths.ReportName(report, runtimePath);
         var claude = ProcessRunner.FindClaude();
         if (claude is null)
         {
             var analysis = "Claude CLI was unavailable; deterministic sample triage was used.";
             await File.AppendAllTextAsync(logPath, $"{analysis}\n");
             var fallbackId = $"FIX-{NextFixNumber():00}";
-            await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, report, analysis));
+            await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, reportName, analysis));
             return $"Created {fallbackId} from {kind} triage.";
         }
 
@@ -209,7 +210,7 @@ public sealed class ScanManager(
             if (exitCode != 0)
             {
                 var fallbackId = $"FIX-{NextFixNumber():00}";
-                await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, report, analysis));
+                await WriteSpecAsync(logPath, fallbackId, fallbackSpec(fallbackId, reportName, analysis));
                 return $"Created {fallbackId} from {kind} triage.";
             }
 
@@ -246,7 +247,7 @@ public sealed class ScanManager(
 
             var id = $"FIX-{number:00}";
             number++;
-            await WriteSpecAsync(logPath, id, FindingTriage.Render(id, sourceLabel, report, finding));
+            await WriteSpecAsync(logPath, id, FindingTriage.Render(id, sourceLabel, reportName, finding));
             ids.Add(id);
         }
 
@@ -270,7 +271,9 @@ public sealed class ScanManager(
     private async Task WriteSpecAsync(string logPath, string id, string content)
     {
         var outputPath = Path.Combine(ChangeSpecsDirectory(), $"{id}.md");
-        await File.WriteAllTextAsync(outputPath, content);
+        await File.WriteAllTextAsync(
+            outputPath,
+            LocalPaths.Remove(content, options.Value.RepoPath, rootPath));
         await File.AppendAllTextAsync(logPath, $"Wrote {outputPath}\n");
     }
 

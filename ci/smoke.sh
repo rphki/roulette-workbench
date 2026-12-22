@@ -4,6 +4,7 @@
 #   1. Start all services, stop them, and check that the ports are free.
 #   2. Restart the Workbench. The services keep running and can still be stopped.
 #   3. Take a ticket from the spec to the merge, with a stand-in for claude and semgrep.
+#   4. Let a triage write a ticket. It must not contain paths of this machine.
 #
 # Needs git, jq, curl, the .NET SDK, and free ports 5100 to 5104.
 # ROULETTE_SOURCE can name another Roulette repo to clone.
@@ -113,5 +114,15 @@ wait_for 60 "the merge request is closed" mr_gone
 [ ! -e "$work/worktrees/CS-99" ] || fail "the worktree is removed"
 [ -z "$(git -C "$work/roulette" branch --list 'mr/*')" ] || fail "the branch is removed"
 echo "ok: the change is on main, worktree and branch are gone"
+
+echo "== triage"
+run_done() { curl -sf "$url/api/runs/$1" | jq -e '.status != "running"' > /dev/null; }
+scan="$(curl -sf -X POST "$url/api/scans/semgrep" | jq -r .id)"
+wait_for 30 "the scan has finished" run_done "$scan"
+triage="$(curl -sf -X POST "$url/api/scans/semgrep/triage" | jq -r .id)"
+wait_for 60 "the triage has finished" run_done "$triage"
+ticket="$(grep -l "Semgrep report: .$scan" "$work"/roulette/change-specs/FIX-*.md)" || fail "the ticket names the scan run"
+grep -q "Seen in runtime.*report.json and README.md:1" "$ticket" || { cat "$ticket"; fail "the ticket has no local paths"; }
+echo "ok: the ticket names the scan run and has no local paths"
 
 echo "== smoke test passed"
