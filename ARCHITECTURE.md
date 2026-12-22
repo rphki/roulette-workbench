@@ -1,6 +1,6 @@
-# Architecture · Workbench base
+# Architecture · Workbench
 
-Throwaway local tool for work on the Roulette repo. Behavior and acceptance are in `SPEC.md`. Roulette ports are in the Roulette `SPEC.md`.
+Local web app that runs the Roulette services and takes changes to the Roulette repo through a pipeline. Behavior and acceptance are in `SPEC.md`. Roulette ports are in the Roulette `SPEC.md`.
 
 ## Layout next to this repo
 
@@ -60,7 +60,6 @@ runtime/
   scans/<timestamp>-<scanner>/
   mrs/<id>.json
   mrs/<id>/
-  spec-approvals/
 ```
 
 ## Merge-request lifecycle

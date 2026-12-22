@@ -1,4 +1,4 @@
-# Workbench base spec
+# Workbench · Specification
 
 ## Goal
 
@@ -7,12 +7,12 @@ The workbench is a small local web app with two tabs:
 - **Operations.** Start, stop, restart and watch the Roulette services and NPC instances: status, health, log.
 - **Development.** Run work on the Roulette repo with one click: build and tests, implementation of change specs by Claude Code, merge requests, reviews, security scans and a simple pipeline.
 
-The workbench is throwaway software. It is built quickly with Claude Code and grows ticket by ticket. It is not a CI server and not product code.
+The workbench is a playground for agentic CI/CD. It shows the steps of a pipeline with Claude Code in their simplest form, so that people can understand and change them. It is not a CI server.
 
-Two ways of working sit side by side:
+The two repos show two ways of working:
 
-- **Roulette is product code.** Spec, change spec, branch, review, approval.
-- **The workbench is a tool.** Built quickly with Claude Code, committed directly, no ceremony.
+- **Roulette is treated as product code.** Every change has a ticket, a branch, checks, a review and an approval.
+- **The workbench is a tool.** It was built quickly with Claude Code, ticket by ticket, and changes are committed directly.
 
 ## Folder layout
 
@@ -29,7 +29,7 @@ The workbench has its own repository because it creates branches and worktrees i
 - ASP.NET Core minimal API in C#. A `global.json` sets the same .NET SDK as in Roulette.
 - One page, `wwwroot/index.html`, with plain JavaScript and no frontend framework.
 - Live log through server-sent events.
-- Port `http://localhost:5100`. The Roulette ports are in the Roulette base spec.
+- Port `http://localhost:5100`. The Roulette ports are in the Roulette `SPEC.md`.
 - Start: `dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhost:5100`.
 
 ## Limits
@@ -73,9 +73,9 @@ The workbench has its own repository because it creates branches and worktrees i
 - “Approve” runs `git merge --no-ff mr/<id>` in the main Roulette checkout and then removes the worktree, the branch, and that runtime record. The row leaves the list (FIX-05).
 - “Reject” copies an untracked spec back into the main checkout, then removes the worktree, the branch, and the runtime record without a merge. The merge-request row leaves the list and the ticket returns (FIX-05, WB-16).
 
-## Implemented final behavior (WB-01 through WB-19)
+## Behavior in detail
 
-The Workbench implements the base behavior plus the WB changes below:
+The numbers in brackets name the ticket in `change-specs/` that added a behavior.
 
 - Operations controls the four APIs and two independent NPC profiles from
   `services.json`. Missing projects are hidden. Status distinguishes stopped,
@@ -94,16 +94,16 @@ The Workbench implements the base behavior plus the WB changes below:
 - ZAP triage (WB-14) and Semgrep triage (WB-17) ask Claude to read the latest
   report and the Roulette code and to accept or reject each finding with a
   reason. The Workbench writes one `FIX-nn.md` per finding Claude wants fixed.
-  The source line names the scan run, for example
+  The ticket text is Claude’s: what is wrong, the evidence, the change, and
+  acceptance criteria that name a regression test. Rejected findings stay in
+  the run log. If the Claude CLI is missing or exits without a decision, that
+  triage writes its prepared sample spec instead.
+- The source line of a ticket names the scan run, for example
   `20261222-032750367-semgrep`, or “bundled sample report”. The report itself
   stays in `runtime/scans/<run>/` and is not part of any repo.
 - Tickets contain no local paths, because they are committed to the Roulette
   repo (FIX-10). Paths inside the repo become relative, the home folder
   becomes `~`. Roulette does not know where the Workbench is.
-  The ticket text is Claude’s: what is wrong, the evidence, the change, and
-  acceptance criteria that name a regression test. Rejected findings stay in
-  the run log. If the Claude CLI is missing or exits without a decision, that
-  triage writes its prepared sample spec instead.
 - Implement creates `mr/<id>` and a sibling worktree, commits the original
   `change-specs/<id>.md` on that branch, invokes Claude with the worktree
   implementation profile, and runs the checks (WB-16, WB-18). If Claude fails,
