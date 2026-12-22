@@ -41,7 +41,17 @@ Without Semgrep or Docker, the scans use the sample reports in [`samples/`](samp
 
 **Windows:** install [Git for Windows](https://git-scm.com/download/win). The checks run in its Bash, not in the WSL Bash. Claude Code must be installed as `claude.exe`, as its native installer does.
 
-Clone both repos side by side:
+**.NET 10, not 11.** `global.json` accepts any 10.0 SDK. A newer major version such as .NET 11 does not work, but it can be installed next to .NET 10.
+
+- **Any system:** the installer from [dotnet.microsoft.com](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+- **Windows:** `winget install Microsoft.DotNet.SDK.10`
+- **macOS with Homebrew:** `brew install dotnet@10`. Plain `brew install dotnet` installs .NET 11. Homebrew does not put `dotnet@10` on the `PATH`, so add this line to `~/.zshrc`:
+
+  ```text
+  export PATH="$(brew --prefix dotnet@10)/bin:$PATH"
+  ```
+
+Clone both repos side by side, in a folder outside other projects. Claude Code also loads a `CLAUDE.md` from parent folders, and its rules would apply here too:
 
 ```text
 git clone https://github.com/rphki/roulette.git
