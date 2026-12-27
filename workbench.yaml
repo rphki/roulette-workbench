@@ -8,3 +8,37 @@ projects:
     page: roulette
     command: dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhost:5100
     port: 5100
+
+needs:
+  - name: .NET 10
+    why: Roulette Workbench
+    check: dotnet --list-sdks | grep -q '^10\.'
+    install:
+      mac: brew install dotnet@10
+      windows: winget install Microsoft.DotNet.SDK.10
+      linux: https://dotnet.microsoft.com/en-us/download/dotnet/10.0
+  # For the Development tab only.
+  - name: jq
+    optional: true
+    check: jq --version
+    install:
+      mac: brew install jq
+      windows: winget install jqlang.jq
+      linux: https://jqlang.org/download/
+  - name: Semgrep
+    optional: true
+    check: command -v semgrep
+    install:
+      mac: brew install semgrep
+      windows: https://semgrep.dev/docs/getting-started/quickstart
+      linux: https://semgrep.dev/docs/getting-started/quickstart
+  - name: Claude Code
+    optional: true
+    check: command -v claude
+    install: https://code.claude.com/docs/en/setup
+  # For the ZAP scan only.
+  - name: Docker
+    why: ZAP
+    optional: true
+    check: command -v docker
+    install: https://docs.docker.com/get-started/get-docker/
