@@ -5,7 +5,7 @@ ide: rider
 projects:
   # Starts the services of the game itself, on ports 5101 to 5104.
   - name: Roulette Workbench
-    page: roulette
+    page: web-apps
     command: dotnet run --project src/Workbench --no-launch-profile -- --urls http://localhost:5100
     port: 5100
 
